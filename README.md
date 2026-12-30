@@ -6,7 +6,9 @@ Gör mål för att få coins, och köp vakttorn och nya spelare för dem. Akta d
 
 ## Starta spelet
 
-Ladda ner `index.html` och dubbelklicka på filen. Inget behöver installeras.
+Spela på https://ullstrm.github.io/brorsonensvibekod/
+
+Det går också att ladda ner `index.html` och dubbelklicka på filen. Inget behöver installeras.
 
 ## Tangenter
 
