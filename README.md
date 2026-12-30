@@ -20,17 +20,22 @@ Det går också att ladda ner `index.html` och dubbelklicka på filen. Inget beh
 | Köp | 3 | O |
 | Byt spelare | 4 | P |
 
-Esc pausar och M stänger av ljudet.
+Esc pausar och M stänger av musiken, och sedan allt ljud.
 
 ## Perioder
 
 En period slutar när någon gör mål, eller efter 45 sekunder. Då öppnar affären i 30 sekunder och alla faror stängs av. Vill ni börja direkt? Båda ställer sig i sitt eget mål i 3 sekunder.
+
+Inför varje period kommer nya murar och lasrar. Ett mål ger 6 coins i första perioden, och sedan 2 mer för varje period.
+
+Varje lag har en målvakt som åker fram och tillbaka. Den är gratis, kan inte slås ut och räknas inte som en spelare.
 
 ## Bra att veta
 
 - Alla lag börjar med en spelare. Datorn styr de spelare du köper, men du kan byta till dem.
 - Köpta spelare stannar i två perioder. Prickarna över namnet visar hur många som är kvar. Den sista spelaren i laget försvinner aldrig.
 - Torn, murar och bananskal hamnar framför din spelare, på din egen planhalva.
+- Torn har ammo. Mätaren ovanför visar hur mycket som är kvar. När den är slut försvinner tornet.
 - Tre hårda skott eller knuffar förstör ett torn eller en mur.
 - Svart laser och hål dödar direkt. Röd laser tar 10 liv av 100.
 - Snabba bollar flyger över hålen. Långsamma ramlar i.
