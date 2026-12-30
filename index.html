@@ -78,6 +78,10 @@ const REGLER = {
   svartaLasrarPerSida: 1,
   malvaktSekunder: 2.6,      // så lång tid tar det för målvakten att åka fram och tillbaka
   malvaktStorlek: 20,
+  bombSekunder: 10,          // har man inte varit på motståndarens planhalva på så här länge får man en bomb
+  bombRackvidd: 650,         // så långt kan man sparka en bomb
+  bombStorlek: 75,           // så stor är smällen
+  bombSkada: 25,             // så mycket liv tappar motståndare som står nära
   mestByggenPerLag: 8,
   tornetsLiv: 3,             // så många bollträffar tål ett torn
 };
@@ -179,24 +183,25 @@ addEventListener("resize", anpassa); anpassa();
 
 // lage: "meny", "redo", "spel", "mal", "handel", "slut"
 let lage = "meny", lageTid = 0, tid = 0, paus = false, ljudLage = 0, demo = false;
-let lag, alla, boll, coins, bananer, byggen, skott, effekter, katapulter, coinTid, bananTid, period, periodTid, skak = 0, senasteMal = 0, vinnare = -1, orsak = "";
+let lag, alla, boll, coins, bananer, byggen, skott, effekter, katapulter, coinTid, bananTid, period, periodTid, bomber, bombFlyg, bombTid, skak = 0, senasteMal = 0, vinnare = -1, orsak = "";
 const nere = new Set();
 const namn = [["Röding", "Tomaten"], ["Blåbär", "Smurfen"]];
 
 function nySpelare(l, id) {
   const typ = SPELARE[id], i = alla.filter(s => s.lag === l).length;
   const s = { lag: l, id, typ, namn: id === "egen" ? namn[l][0] : id === "extra" ? namn[l][1] : typ.namn, vx: 0, vy: 0, liv: REGLER.liv,
-    halk: 0, stum: 0, gift: 0, flyg: null, vila: 0, spark: 0, laser: 0, steg: 0, tank: 0, mal: null, vag: null, sikta: 0, fri: null, ropat: 0, driv: 0, harBoll: false, redo: 0, kvar: id === "egen" ? Infinity : REGLER.koptSpelarePerioder };
+    halk: 0, stum: 0, gift: 0, flyg: null, vila: 0, spark: 0, laser: 0, steg: 0, tank: 0, mal: null, vag: null, sikta: 0, bomb: false, fri: null, ropat: 0, driv: 0, harBoll: false, redo: 0, kvar: id === "egen" ? Infinity : REGLER.koptSpelarePerioder };
   hem(s, i); alla.push(s); return s;
 }
 function hem(s, i) {
   s.x = s.lag ? B - 150 - (i % 2) * 50 : 150 + (i % 2) * 50; s.y = MY + [0, -70, 70, -35, 35][i % 5];
   s.vx = s.vy = 0; s.hx = s.lag ? -1 : 1; s.hy = 0; s.flyg = null; s.halk = s.stum = 0; s.mal = s.vag = null;
 }
+function stadaBomber() { bomber = []; bombFlyg = []; bombTid = [0, 0]; for (const s of alla) s.bomb = false; }
 function nyBoll() { boll = { x: MX, y: MY, vx: 0, vy: 0, snurr: 0, flyg: null, agare: -1, fri: 0, orord: 0, forare: null, forarTid: -9, passTill: null }; }
 function bytLage(l) { lage = l; lageTid = 0; }
 function nyMatch() {
-  alla = []; coins = []; byggen = []; skott = []; effekter = []; coinTid = 0; bananTid = 0; period = 0; periodTid = REGLER.periodSekunder; paus = false; vinnare = -1;
+  alla = []; coins = []; byggen = []; skott = []; effekter = []; coinTid = 0; bananTid = 0; stadaBomber(); period = 0; periodTid = REGLER.periodSekunder; paus = false; vinnare = -1;
   bananer = BANA.bananskal.map(b => ({ ...b, lag: -1 }));
   katapulter = BANA.katapulter.map(k => ({ ...k, vila: 0, anim: 0 }));
   lag = [0, 1].map(i => ({ coins: REGLER.coinsFranBorjan, val: 0, poang: 0, styr: null }));
@@ -258,7 +263,7 @@ function nyPeriod() {
   [0, 1].forEach(l => iLaget(l).forEach(hem)); bytLage("redo"); ljud("vissla");
 }
 function oppnaAffaren() {
-  nyBoll(); skott = []; bytLage("handel"); ljud("vissla");
+  nyBoll(); stadaBomber(); skott = []; bytLage("handel"); ljud("vissla");
   for (const s of alla) { s.halk = s.stum = s.gift = s.redo = s.driv = 0; s.harBoll = false; s.fri = null; s.mal = s.vag = null; s.tank = 0; }
   if (!period) return;
   nyBana(); for (const v of BANA.vaggar) damm(v.x + v.b / 2, v.y + v.h / 2, 10, ["#d9c7a0", "#fff"]);
@@ -407,6 +412,7 @@ function dor(s, varfor, hal) {
 function skjut(s, mot) {
   if (s.vila > 0 || s.halk > 0 || s.stum > 0 || s.flyg) return;
   s.vila = 0.35; s.spark = 0.18;
+  if (s.bomb && lag[s.lag].styr === s && !mot) return sparkaBomb(s);
   let hx = s.hx, hy = s.hy;
   const klant = mot ? klantig(s) : 0;
   const fot = { x: s.x + hx * 16, y: s.y + hy * 16 };
@@ -438,6 +444,43 @@ function skjut(s, mot) {
   }
   for (const b of [...byggen]) if (b.lag !== s.lag && avst(fot, b) < 44) { slaBygge(b); traff = true; }
   ljud(traff ? "smack" : "svisch");
+}
+// ---------- Bomber ----------
+// Vilket av motståndarens byggen siktar spelaren på?
+function bombMal(s) {
+  let bast = null, hogst = 0.82;
+  for (const b of byggen) {
+    const d = avst(b, s) || 1, rakt = ((b.x - s.x) * s.hx + (b.y - s.y) * s.hy) / d;
+    if (b.lag !== s.lag && d <= REGLER.bombRackvidd && rakt > hogst) { hogst = rakt; bast = b; }
+  }
+  return bast;
+}
+function sparkaBomb(s) {
+  const m = bombMal(s) || { x: klamp(s.x + s.hx * 350, V + 10, HO - 10), y: klamp(s.y + s.hy * 350, T + 10, N - 10) }, d = Math.hypot(m.x - s.x, m.y - s.y);
+  s.bomb = false; ljud("spark"); ljud("katapult");
+  bombFlyg.push({ lag: s.lag, x0: s.x, y0: s.y, x: s.x, y: s.y, z: 0, x1: m.x, y1: m.y, t: 0, T: Math.max(0.35, d / 520) });
+}
+function small(b) {
+  const R = REGLER.bombStorlek; skak = 16; ljud("small");
+  effekter.push({ sort: "small", x: b.x1, y: b.y1, liv: 0.45, max: 0.45 }); damm(b.x1, b.y1, 30, ["#ff9f1c", "#ffe066", "#ff4d00", "#555"]);
+  for (const q of byggen.filter(q => q.lag !== b.lag && Math.hypot(q.x - b.x1, q.y - b.y1) < R)) { byggen.splice(byggen.indexOf(q), 1); rop(q.x, q.y - 40, "KRASCH!", "#ffe066"); }
+  for (const a of [...alla]) {
+    const d = Math.hypot(a.x - b.x1, a.y - b.y1); if (a.lag === b.lag || a.flyg || d > R) continue;
+    a.vx = (a.x - b.x1) / (d || 1) * 400; a.vy = (a.y - b.y1) / (d || 1) * 400; a.stum = Math.max(a.stum, 0.4); skada(a, REGLER.bombSkada);
+  }
+}
+function uppdateraBomber(dt) {
+  for (const l of [0, 1]) {
+    const s = lag[l].styr; if (!s) continue;
+    // Tiden räknas bara när man är på sin egen planhalva och inte redan har en bomb
+    if (l ? s.x < MX : s.x > MX) bombTid[l] = 0;
+    else if (!bomber.some(b => b.lag === l) && !iLaget(l).some(a => a.bomb)) bombTid[l] += dt;
+    if (bombTid[l] >= REGLER.bombSekunder) { bombTid[l] = 0; rop(l ? 990 : 290, 130, "En bomb!", "#ffe066"); bomber.push({ ...(l ? ledigPlats(900, 1090) : ledigPlats(190, 380)), lag: l }); }
+  }
+  for (const b of bomber) { const s = lag[b.lag].styr; if (s && !s.bomb && !s.flyg && avst(s, b) < 30) { s.bomb = true; b.bort = true; rop(s.x, s.y - 70, "Sparka den på ett torn!", "#ffe066"); ljud("coin"); } }
+  bomber = bomber.filter(b => !b.bort);
+  for (const b of bombFlyg) { b.t += dt; const q = Math.min(1, b.t / b.T); b.x = b.x0 + (b.x1 - b.x0) * q; b.y = b.y0 + (b.y1 - b.y0) * q; b.z = Math.sin(q * Math.PI) * 110; if (q >= 1) small(b); }
+  bombFlyg = bombFlyg.filter(b => b.t < b.T);
 }
 function slaBygge(b) {
   if (b.traff > 0) return;
@@ -729,7 +772,7 @@ function uppdatera(dt) {
   knuffaIsar();
   uppdateraBoll(dt);
   for (const b of [...byggen]) uppdateraTorn(b, dt);
-  uppdateraSkott(dt);
+  uppdateraSkott(dt); uppdateraBomber(dt);
   const kvar = [iLaget(0).length, iLaget(1).length];
   if (!kvar[0] && !kvar[1]) vinst(-1, "Alla spelare dog samtidigt!");
   else if (!kvar[0] || !kvar[1]) vinst(kvar[0] ? 0 : 1, "Alla motståndare är döda!");
@@ -756,7 +799,7 @@ const LJUD = {
   smack: () => { brus(0.15, 0.8, 500); ton(170, 45, 0.18, 0.35, "sawtooth"); }, klick: () => ton(500, 600, 0.05, 0.08, "square"),
   coin: () => { ton(990, 990, 0.07, 0.1, "square"); ton(1320, 1320, 0.14, 0.1, "square", 0.07); }, kop: () => [440, 660, 880].forEach((f, i) => ton(f, f, 0.12, 0.12, "square", i * 0.07)),
   nej: () => ton(200, 130, 0.2, 0.15, "square"), halk: () => ton(900, 200, 0.4, 0.15, "sine"), katapult: () => ton(200, 1100, 0.45, 0.2, "triangle"),
-  laser: () => ton(1400, 300, 0.2, 0.15, "sawtooth"), blixt: () => { brus(0.25, 0.8, 2500); ton(1200, 90, 0.2, 0.2, "sawtooth"); }, dor: () => ton(500, 60, 0.7, 0.3, "sawtooth"),
+  laser: () => ton(1400, 300, 0.2, 0.15, "sawtooth"), blixt: () => { brus(0.25, 0.8, 2500); ton(1200, 90, 0.2, 0.2, "sawtooth"); }, small: () => { brus(0.6, 1, 220); ton(120, 30, 0.5, 0.6, "sawtooth"); }, dor: () => ton(500, 60, 0.7, 0.3, "sawtooth"),
   eld: () => brus(0.12, 0.25, 500), vatten: () => brus(0.1, 0.15, 1800), gift: () => ton(180, 420, 0.2, 0.15), pistol: () => brus(0.1, 0.6, 1400),
   vissla: () => ton(2100, 2200, 0.35, 0.08, "square"), mal: () => { brus(1.6, 0.8, 900); [523, 659, 784].forEach((f, i) => ton(f, f, 0.25, 0.15, "square", i * 0.12)); },
   seger: () => [523, 523, 659, 784, 659, 1047].forEach((f, i) => ton(f, f, 0.3, 0.15, "square", i * 0.15)),
@@ -900,6 +943,11 @@ function ritaSpelare(s) {
   ritaGubbe(s.typ, s.lag, 0, 0, 1, { steg: s.steg, hx: s.hx, spark: s.spark, fart: Math.hypot(s.vx, s.vy), yr: s.stum > 0 || s.halk > 0 }); c.restore();
   // Svettdroppar när man är trött
   if (s.driv > REGLER.drivaSekunder * 0.5) for (const q of [-1, 1]) { const f = (tid * 2 + q * 0.25 + 1) % 1; oval(s.x + q * (15 + f * 9), s.y - 38 - z + f * f * 16, 2.5, 4, "#9be7ff"); }
+  if (s.bomb) {
+    emoji("💣", s.x, s.y - 98 - z + Math.sin(tid * 6) * 2, 25);
+    const m = styr && lage === "spel" && bombMal(s);
+    if (m) { c.strokeStyle = "#fff"; c.lineWidth = 4; c.beginPath(); c.arc(m.x, m.y - 10, 38 + Math.sin(tid * 8) * 3, 0, 7); c.stroke(); for (const [q, w] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) linje(m.x + q * 30, m.y - 10 + w * 30, m.x + q * 48, m.y - 10 + w * 48, 4, "#fff"); }
+  }
   if (s.gift > 0) rund(s.x + Math.sin(tid * 7) * 9, s.y - 34 - z - (tid * 20 % 12), 4, "#a64ce0");
   ruta(s.x - 22, s.y - 58 - z, 44, 7, 3, "#14213d"); ruta(s.x - 21, s.y - 57 - z, Math.max(1, 42 * s.liv / REGLER.liv), 5, 2, s.liv > 50 ? "#7ae582" : s.liv > 25 ? "#ffb703" : "#ff4d5a");
   text(s.namn, s.x, s.y - 67 - z, 13, styr ? "#ffe066" : "#fff");
@@ -930,6 +978,7 @@ function ritaEffekt(e) {
   const q = e.liv / e.max; c.globalAlpha = Math.min(1, q * 2);
   if (e.sort === "damm") rund(e.x, e.y, e.r, e.farg);
   if (e.sort === "rop") text(e.t, e.x, e.y, 18, e.farg);
+  if (e.sort === "small") { const R = REGLER.bombStorlek * (1.1 - q * 0.6); rund(e.x, e.y, R, "#ff4d00"); rund(e.x, e.y, R * 0.7, "#ff9f1c"); rund(e.x, e.y, R * 0.4, "#ffe066"); }
   if (e.sort === "spoke") emoji("👻", e.x + Math.sin(tid * 5) * 6, e.y - 10, 38);
   if (e.sort === "faller") { c.save(); c.translate(e.x, e.y); c.rotate((1 - q) * 9); ritaGubbe(e.s.typ, e.s.lag, 0, 8, Math.max(0.01, q * 0.9)); c.restore(); }
   if (e.sort === "blixt") { for (const [b, f] of [[9, "#fff59d80"], [3.5, "#fff"]]) { c.strokeStyle = f; c.lineWidth = b; c.beginPath(); c.moveTo(e.x, e.y); for (let i = 1; i < 7; i++) c.lineTo(e.x + (e.x2 - e.x) * i / 7 + slump(-9, 9), e.y + (e.y2 - e.y) * i / 7 + slump(-9, 9)); c.lineTo(e.x2, e.y2); c.stroke(); } }
@@ -992,12 +1041,14 @@ function rita() {
   BANA.lasrar.forEach(ritaLaser); katapulter.forEach(ritaKatapult);
   for (const b of bananer) { if (b.lag >= 0) { c.strokeStyle = LAG[b.lag].farg; c.lineWidth = 3; c.beginPath(); c.arc(b.x, b.y, 15, 0, 7); c.stroke(); } emoji("🍌", b.x, b.y, 24); }
   for (const m of coins) { oval(m.x, m.y + 12, 8, 3, "#00000040"); ritaCoin(m.x, m.y + Math.sin(tid * 4 + m.x) * 2, 10, tid * 3 + m.x); }
+  for (const b of bomber) { const k = 21 + Math.sin(tid * 5) * 2; rund(b.x, b.y, k, LAG[b.lag].farg + "90"); c.strokeStyle = "#fff"; c.lineWidth = 2.5; c.beginPath(); c.arc(b.x, b.y, k, 0, 7); c.stroke(); emoji("💣", b.x, b.y, 25); }
   // Det som är längst ner på planen ritas sist, så att det hamnar framför
   const saker = [...BANA.vaggar.map(v => [v.y + v.h, () => ritaVagg(v)]), ...byggen.map(b => [b.y + (b.typ === "mur" ? 32 : 10), () => ritaTorn(b)]), ...alla.filter(s => !s.flyg).map(s => [s.y, () => ritaSpelare(s)])];
   for (const l of [0, 1]) saker.push([malvakt(l).y, () => ritaMalvakt(l)]);
   if (!boll.flyg) saker.push([boll.y - 4, ritaBoll]);
   saker.sort((a, b) => a[0] - b[0]).forEach(s => s[1]());
   skott.forEach(ritaSkott); alla.filter(s => s.flyg).forEach(ritaSpelare); if (boll.flyg) ritaBoll();
+  for (const b of bombFlyg) { oval(b.x, b.y + 6, 12, 6, "#00000050"); c.save(); c.translate(b.x, b.y - b.z - 10); c.rotate(b.t * 9); emoji("💣", 0, 0, 28); c.restore(); }
   ritaPanel(0); ritaPanel(1); ritaKlocka(); if (lage === "handel") ritaHandel(); effekter.forEach(ritaEffekt); c.restore();
   if (lage === "redo") text(lageTid < 0.9 ? "PERIOD " + period : "KÖR!", MX, 240, 90, "#ffe066");
   if (lage === "mal") { text("MÅÅÅL!", MX, 270, 130 + Math.sin(lageTid * 12) * 8, "#ffe066"); text(LAG[senasteMal].namn + " får " + malVarde() + " coins", MX, 370, 32); }
