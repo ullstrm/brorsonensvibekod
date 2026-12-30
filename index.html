@@ -488,6 +488,13 @@ function rullaBomb(b, dt) {
   b.fri = Math.max(0, b.fri - dt);
   const broms = Math.exp(-0.9 * dt); b.vx *= broms; b.vy *= broms; b.x += b.vx * dt; b.y += b.vy * dt;
   const fart = Math.hypot(b.vx, b.vy); b.snurr += fart * dt * 0.03;
+  // Man kan driva bomben precis som bollen, och blir lika trött av det
+  const s = [lag[0].styr, lag[1].styr].filter(q => q && !q.flyg && q.halk <= 0 && q.stum <= 0).sort((p, q) => avst(p, b) - avst(q, b))[0];
+  if (s && b.fri <= 0 && avst(s, b) < 38 && fart < 420) {
+    const m = 1 - Math.exp(-9 * dt);
+    b.vx += ((s.x + s.hx * 27 - b.x) * 9 + s.vx - b.vx) * m; b.vy += ((s.y + s.hy * 27 - b.y) * 9 + s.vy - b.vy) * m;
+    b.lag = s.lag; s.harBoll = true;
+  }
   const studsa = (n, k) => { if (!n) return false; const f = b.vx * n[0] + b.vy * n[1]; if (f < 0) { b.vx -= (1 + k) * f * n[0]; b.vy -= (1 + k) * f * n[1]; if (f < -120) ljud("studs"); } return true; };
   if (b.fri <= 0) for (const a of alla) if (!a.flyg) { const n = utUrRund(b, BR, a, SR - 3); if (n) { studsa(n, 0.4); const f = (b.vx - a.vx) * n[0] + (b.vy - a.vy) * n[1]; if (f < 0) { b.vx -= f * n[0]; b.vy -= f * n[1]; } } }
   for (const l of [0, 1]) { const m = malvakt(l); studsa(utUrRund(b, BR, m, m.r), 0.9); }
