@@ -22,9 +22,14 @@ Det går också att ladda ner `index.html` och dubbelklicka på filen. Inget beh
 
 Esc pausar och M stänger av ljudet.
 
+## Perioder
+
+En period slutar när någon gör mål, eller efter 45 sekunder. Då öppnar affären i 30 sekunder och alla faror stängs av. Vill ni börja direkt? Båda ställer sig i sitt eget mål i 3 sekunder.
+
 ## Bra att veta
 
 - Alla lag börjar med en spelare. Datorn styr de spelare du köper, men du kan byta till dem.
+- Köpta spelare stannar i två perioder. Prickarna över namnet visar hur många som är kvar. Den sista spelaren i laget försvinner aldrig.
 - Torn, murar och bananskal hamnar framför din spelare, på din egen planhalva.
 - Tre hårda skott eller knuffar förstör ett torn eller en mur.
 - Svart laser och hål dödar direkt. Röd laser tar 10 liv av 100.
