@@ -814,10 +814,10 @@ function ruta(x, y, b, h, r, f) { c.fillStyle = f; c.beginPath(); c.roundRect(x,
 function rund(x, y, r, f) { c.fillStyle = f; c.beginPath(); c.arc(x, y, Math.max(0, r), 0, 7); c.fill(); }
 function oval(x, y, a, b, f) { c.fillStyle = f; c.beginPath(); c.ellipse(x, y, a, b, 0, 0, 7); c.fill(); }
 function linje(x1, y1, x2, y2, b, f) { c.strokeStyle = f; c.lineWidth = b; c.lineCap = "round"; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); }
-function text(t, x, y, st, f = "#fff", j = "center", kant = true) {
+function text(t, x, y, st, f = "#fff", j = "center", kant = true, bredd) {
   c.font = `900 ${st}px ${FONT}`; c.textAlign = j; c.textBaseline = "middle";
   if (kant) { c.lineWidth = st * 0.22; c.lineJoin = "round"; c.strokeStyle = "#14213d"; c.strokeText(t, x, y); }
-  c.fillStyle = f; c.fillText(t, x, y);
+  c.fillStyle = f; if (bredd) c.fillText(t, x, y, bredd); else c.fillText(t, x, y);
 }
 function emoji(t, x, y, st) { c.font = `${st}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#fff"; c.fillText(t, x, y); }
 
@@ -945,11 +945,14 @@ function ritaPanel(l) {
   ritaCoin(l ? 870 : 380, 36, 16); text(L.coins, l ? 896 : 406, 37, 30, "#ffe066", "left");
   ruta(l ? 700 : 500, 6, 80, 58, 12, LAG[l].farg); text(L.poang, l ? 740 : 540, 37, 42, "#fff", "center", false);
   // Nederst: affären
-  const pil = l ? ["U", "I", "O", "P"] : ["1", "2", "3", "4"], rad = `${vara(L.val, l)}${t?.land ? " från " + t.land : ""}: ${v.om}${t ? `, stannar ${REGLER.koptSpelarePerioder} perioder` : ""}`;
+  const pil = l ? ["U", "I", "O", "P"] : ["1", "2", "3", "4"], rad = `${vara(L.val, l)}: ${v.om}${t ? `, ${REGLER.koptSpelarePerioder} perioder` : ""}`;
   let tx = x + 4; if (t?.flagga) { ritaFlagga(t.flagga, x + 2, 619); tx = x + 32; }
   const rad2 = v.sort === "torn" ? `${rad}, ${TORN[v.id].ammo} skott` : rad;
-  text(rad2, tx, 627, 15, "#fff", "left", false);
-  text(`${pil[0]} ${pil[1]} bläddra   ${pil[2]} köp   ${pil[3]} byt`, x + b, 627, 13, "#ffe066", "right", false);
+  const hjalp = `${pil[0]} ${pil[1]} bläddra   ${pil[2]} köp   ${pil[3]} byt`;
+  text(hjalp, x + b, 627, 13, "#ffe066", "right", false);
+  // Är texten för lång trycks den ihop, så att den aldrig går över tangenterna
+  const plats = x + b - c.measureText(hjalp).width - 14 - tx;
+  text(rad2, tx, 627, 15, "#fff", "left", false, plats);
   AFFAR.forEach((a, i) => {
     const w = b / AFFAR.length, X = x + i * w, vald = i === L.val, rad = L.coins >= a.pris, oppet = lage === "handel";
     c.globalAlpha = oppet ? 1 : 0.45;
