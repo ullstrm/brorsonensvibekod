@@ -66,6 +66,8 @@ const REGLER = {
   sekunderMellanCoins: 7,  // då kommer två nya, en på varje sida
   mestCoinsPaPlanen: 10,
   springfart: 215,
+  drivaSekunder: 3,          // när man drivit bollen så här länge är man som långsammast
+  drivaLangsammast: 0.4,     // 0.4 = 40 procent av farten, 1 = man blir inte långsammare
   skottkraft: 640,
   knuffSkada: 8,
   rodLaserSkada: 10,         // svart laser: man dör direkt
@@ -183,7 +185,7 @@ const namn = [["Röding", "Tomaten"], ["Blåbär", "Smurfen"]];
 function nySpelare(l, id) {
   const typ = SPELARE[id], i = alla.filter(s => s.lag === l).length;
   const s = { lag: l, id, typ, namn: id === "egen" ? namn[l][0] : id === "extra" ? namn[l][1] : typ.namn, vx: 0, vy: 0, liv: REGLER.liv,
-    halk: 0, stum: 0, gift: 0, flyg: null, vila: 0, spark: 0, laser: 0, steg: 0, tank: 0, mal: null, vag: null, sikta: 0, redo: 0, kvar: id === "egen" ? Infinity : REGLER.koptSpelarePerioder };
+    halk: 0, stum: 0, gift: 0, flyg: null, vila: 0, spark: 0, laser: 0, steg: 0, tank: 0, mal: null, vag: null, sikta: 0, driv: 0, harBoll: false, redo: 0, kvar: id === "egen" ? Infinity : REGLER.koptSpelarePerioder };
   hem(s, i); alla.push(s); return s;
 }
 function hem(s, i) {
@@ -256,7 +258,7 @@ function nyPeriod() {
 }
 function oppnaAffaren() {
   nyBoll(); skott = []; bytLage("handel"); ljud("vissla");
-  for (const s of alla) { s.halk = s.stum = s.gift = s.redo = 0; s.mal = s.vag = null; s.tank = 0; }
+  for (const s of alla) { s.halk = s.stum = s.gift = s.redo = s.driv = 0; s.harBoll = false; s.mal = s.vag = null; s.tank = 0; }
   if (!period) return;
   nyBana(); for (const v of BANA.vaggar) damm(v.x + v.b / 2, v.y + v.h / 2, 10, ["#d9c7a0", "#fff"]);
   for (const s of [...alla]) {
@@ -504,6 +506,10 @@ function flyger(o, dt) {
 function uppdateraSpelare(s, dt) {
   for (const k of ["halk", "stum", "gift", "vila", "spark", "laser"]) s[k] = Math.max(0, s[k] - dt);
   if (s.gift > 0) { skada(s, 5 * dt, false); if (!alla.includes(s)) return; }
+  // Den som driver bollen blir tröttare och tröttare. Utan boll vilar man dubbelt så fort.
+  if (!s.harBoll) s.driv = Math.max(0, s.driv - dt * 2);
+  else if (Math.hypot(s.vx, s.vy) > 30) s.driv = Math.min(REGLER.drivaSekunder, s.driv + dt);
+  s.harBoll = false;
   if (s.flyg) { flyger(s, dt); return; }
   let x = 0, y = 0, dator = false; const lugnt = lage === "handel";
   if (s.halk <= 0 && s.stum <= 0) {
@@ -514,7 +520,7 @@ function uppdateraSpelare(s, dt) {
     } else { dator = true; [x, y] = datorn(s, dt); }
     if (!alla.includes(s)) return;
     if (x || y) { s.hx = x; s.hy = y; }
-    const fart = REGLER.springfart * s.typ.bra * (s.gift > 0 ? 0.75 : 1) * (dator ? REGLER.datornsFart : 1), m = 1 - Math.exp(-12 * dt);
+    const fart = REGLER.springfart * s.typ.bra * (s.gift > 0 ? 0.75 : 1) * (dator ? REGLER.datornsFart : 1) * (1 - (1 - REGLER.drivaLangsammast) * s.driv / REGLER.drivaSekunder), m = 1 - Math.exp(-12 * dt);
     s.vx += (x * fart - s.vx) * m; s.vy += (y * fart - s.vy) * m;
   } else { const m = Math.exp(-(s.halk > 0 ? 0.8 : 3.5) * dt); s.vx *= m; s.vy *= m; }
   const iMal = s.x < V + SR - 1 || s.x > HO - SR + 1;
@@ -563,7 +569,7 @@ function uppdateraBoll(dt) {
   if (s && boll.fri <= 0 && avst(s, boll) < 38 && fart < 420) {
     const m = 1 - Math.exp(-9 * dt);
     boll.vx += ((s.x + s.hx * 27 - boll.x) * 9 + s.vx - boll.vx) * m; boll.vy += ((s.y + s.hy * 27 - boll.y) * 9 + s.vy - boll.vy) * m;
-    boll.agare = s.lag; boll.orord = 0;
+    boll.agare = s.lag; boll.orord = 0; s.harBoll = true;
   }
   const studsa = (n, k) => { if (!n) return false; const f = boll.vx * n[0] + boll.vy * n[1]; if (f < 0) { boll.vx -= (1 + k) * f * n[0]; boll.vy -= (1 + k) * f * n[1]; if (f < -120) ljud("studs"); } return true; };
   if (boll.fri <= 0) for (const a of alla) if (!a.flyg) { if (studsa(utUrRund(boll, BR, a, SR - 3), 0.4)) boll.orord = 0; }
@@ -836,6 +842,8 @@ function ritaSpelare(s) {
   c.save(); c.translate(s.x, s.y - z);
   if (s.halk > 0 || s.flyg) { c.translate(0, -10); c.rotate(tid * (s.flyg ? 12 : 16)); c.translate(0, 10); }
   ritaGubbe(s.typ, s.lag, 0, 0, 1, { steg: s.steg, hx: s.hx, spark: s.spark, fart: Math.hypot(s.vx, s.vy), yr: s.stum > 0 || s.halk > 0 }); c.restore();
+  // Svettdroppar när man är trött
+  if (s.driv > REGLER.drivaSekunder * 0.5) for (const q of [-1, 1]) { const f = (tid * 2 + q * 0.25 + 1) % 1; oval(s.x + q * (15 + f * 9), s.y - 38 - z + f * f * 16, 2.5, 4, "#9be7ff"); }
   if (s.gift > 0) rund(s.x + Math.sin(tid * 7) * 9, s.y - 34 - z - (tid * 20 % 12), 4, "#a64ce0");
   ruta(s.x - 22, s.y - 58 - z, 44, 7, 3, "#14213d"); ruta(s.x - 21, s.y - 57 - z, Math.max(1, 42 * s.liv / REGLER.liv), 5, 2, s.liv > 50 ? "#7ae582" : s.liv > 25 ? "#ffb703" : "#ff4d5a");
   text(s.namn, s.x, s.y - 67 - z, 13, styr ? "#ffe066" : "#fff");
