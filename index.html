@@ -58,6 +58,7 @@ const REGLER = {
   borjaMedAffaren: true,     // true = man får handla innan första perioden
   koptSpelarePerioder: 2,    // så många perioder stannar en spelare man köpt
   datornsKlantighet: 1,      // 0 = datorn gör nästan inga misstag, 2 = väldigt klantig
+  anfallare: 0.5,            // så stor del av medspelarna springer fram när man driver bollen
   datornsFart: 0.8,          // 1 = datorns spelare springer lika fort som du
   liv: 100,
   coinsFranBorjan: 5,
@@ -185,14 +186,14 @@ const namn = [["Röding", "Tomaten"], ["Blåbär", "Smurfen"]];
 function nySpelare(l, id) {
   const typ = SPELARE[id], i = alla.filter(s => s.lag === l).length;
   const s = { lag: l, id, typ, namn: id === "egen" ? namn[l][0] : id === "extra" ? namn[l][1] : typ.namn, vx: 0, vy: 0, liv: REGLER.liv,
-    halk: 0, stum: 0, gift: 0, flyg: null, vila: 0, spark: 0, laser: 0, steg: 0, tank: 0, mal: null, vag: null, sikta: 0, driv: 0, harBoll: false, redo: 0, kvar: id === "egen" ? Infinity : REGLER.koptSpelarePerioder };
+    halk: 0, stum: 0, gift: 0, flyg: null, vila: 0, spark: 0, laser: 0, steg: 0, tank: 0, mal: null, vag: null, sikta: 0, fri: null, ropat: 0, driv: 0, harBoll: false, redo: 0, kvar: id === "egen" ? Infinity : REGLER.koptSpelarePerioder };
   hem(s, i); alla.push(s); return s;
 }
 function hem(s, i) {
   s.x = s.lag ? B - 150 - (i % 2) * 50 : 150 + (i % 2) * 50; s.y = MY + [0, -70, 70, -35, 35][i % 5];
   s.vx = s.vy = 0; s.hx = s.lag ? -1 : 1; s.hy = 0; s.flyg = null; s.halk = s.stum = 0; s.mal = s.vag = null;
 }
-function nyBoll() { boll = { x: MX, y: MY, vx: 0, vy: 0, snurr: 0, flyg: null, agare: -1, fri: 0, orord: 0 }; }
+function nyBoll() { boll = { x: MX, y: MY, vx: 0, vy: 0, snurr: 0, flyg: null, agare: -1, fri: 0, orord: 0, forare: null, forarTid: -9, passTill: null }; }
 function bytLage(l) { lage = l; lageTid = 0; }
 function nyMatch() {
   alla = []; coins = []; byggen = []; skott = []; effekter = []; coinTid = 0; bananTid = 0; period = 0; periodTid = REGLER.periodSekunder; paus = false; vinnare = -1;
@@ -258,7 +259,7 @@ function nyPeriod() {
 }
 function oppnaAffaren() {
   nyBoll(); skott = []; bytLage("handel"); ljud("vissla");
-  for (const s of alla) { s.halk = s.stum = s.gift = s.redo = s.driv = 0; s.harBoll = false; s.mal = s.vag = null; s.tank = 0; }
+  for (const s of alla) { s.halk = s.stum = s.gift = s.redo = s.driv = 0; s.harBoll = false; s.fri = null; s.mal = s.vag = null; s.tank = 0; }
   if (!period) return;
   nyBana(); for (const v of BANA.vaggar) damm(v.x + v.b / 2, v.y + v.h / 2, 10, ["#d9c7a0", "#fff"]);
   for (const s of [...alla]) {
@@ -411,10 +412,23 @@ function skjut(s, mot) {
   const fot = { x: s.x + hx * 16, y: s.y + hy * 16 };
   if (!boll.flyg && avst(fot, boll) < 40) {
     const g = { x: s.lag ? V : HO, y: MY + slump(-45, 45) }, d = avst(g, boll) || 1, gx = (g.x - boll.x) / d, gy = (g.y - boll.y) / d;
-    if (mot || hx * gx + hy * gy > 0.88) { hx = gx; hy = gy; }     // lite hjälp att sikta på målet
+    // Lite hjälp att sikta: på målet, eller på en medspelare om man siktar mer åt det hållet
+    boll.passTill = null;
+    let bast = 0.88, passning = 0;
+    if (mot || hx * gx + hy * gy > bast) bast = mot ? 2 : hx * gx + hy * gy;
+    const sikte = bast > 0.88 ? [gx, gy] : [hx, hy];
+    if (!mot && d > 480) bast = 0.88;      // långt från målet är det bättre att passa
+    for (const m of alla) {
+      if (mot || m.lag !== s.lag || m === s || m.flyg) continue;
+      const p = { x: m.x + m.vx * 0.3, y: m.y + m.vy * 0.3 }, l = avst(p, boll) || 1, px = (p.x - boll.x) / l, py = (p.y - boll.y) / l;
+      if (l < 70 || l > 750 || s.hx * px + s.hy * py <= bast || !serVarandra(boll, p)) continue;
+      bast = s.hx * px + s.hy * py; sikte[0] = px; sikte[1] = py; passning = l; boll.passTill = m;
+    }
+    [hx, hy] = sikte;
     if (Math.random() < klant * 0.6) { s.vila = 0.9; rop(s.x, s.y - 50, "Miss!", "#fff"); ljud("svisch"); return; }
     const fel = slump(-1, 1) * klant * 1.3, co = Math.cos(fel), si = Math.sin(fel); [hx, hy] = [hx * co - hy * si, hx * si + hy * co];
-    const k = REGLER.skottkraft * s.typ.bra * (mot ? 0.8 : 1);
+    let k = REGLER.skottkraft * s.typ.bra * (mot ? 0.8 : 1);
+    if (passning) k = Math.min(k, 280 + passning * 0.9);   // en passning är lagom hård
     boll.vx = hx * k; boll.vy = hy * k; boll.agare = s.lag; boll.fri = 0.3; boll.orord = 0;
     damm(boll.x, boll.y, 6, ["#fff"]); ljud("spark"); return;
   }
@@ -459,6 +473,37 @@ function hittaVag(s, mal, serBananer = true) {
   let i = start; for (let k = 0; k < 2 && i !== slut; k++) i = fran[i];
   return i === slut ? mal : { x: V + (i % KOL + 0.5) * RUTA, y: T + (Math.floor(i / KOL) + 0.5) * RUTA };
 }
+// Hittar en plats nära motståndarens mål där man är fri och går att passa till.
+function friPlats(s, medspelare) {
+  const mal = { x: s.lag ? V : HO, y: MY }, fiender = alla.filter(a => a.lag !== s.lag);
+  const betyg = p => {
+    const bana = { x1: boll.x, y1: boll.y, x2: p.x, y2: p.y };
+    let b = -avst(p, s) * 0.25 - Math.abs(avst(p, mal) - 200) * 0.3;
+    if (!serVarandra(boll, p)) b -= 250;
+    if (serVarandra(p, mal)) b += 60;
+    if (avst(p, boll) < 130) b -= 150;
+    for (const f of fiender) b -= Math.max(0, 70 - tillLinje(f.x, f.y, bana)) * 2 + Math.max(0, 120 - avst(f, p));
+    for (const h of BANA.hal) if (tillLinje(h.x, h.y, bana) < h.r + BR) b -= 120;
+    for (const m of medspelare) if (m !== s && m.fri) b -= Math.max(0, 180 - avst(m.fri, p));
+    for (const t of byggen) if (t.lag !== s.lag && TORN[t.typ] && avst(t, p) < TORN[t.typ].rackvidd) b -= 90;
+    return b;
+  };
+  let bast = null, hogst = -Infinity;
+  if (s.fri && plats(s.fri.x, s.fri.y, 24)) { bast = s.fri; hogst = betyg(s.fri) + 60; }    // byt inte plats i onödan
+  for (let i = 0; i < 16; i++) {
+    const p = { x: mal.x + (s.lag ? 1 : -1) * slump(110, 380), y: slump(T + 40, N - 40) };
+    if (!plats(p.x, p.y, 24)) continue;
+    const b = betyg(p); if (b > hogst) { hogst = b; bast = p; }
+  }
+  return bast;
+}
+// Den som driver bollen, om det är någon i laget l.
+const bollforare = l => boll.forare && boll.forare.lag === l && alla.includes(boll.forare) && tid - boll.forarTid < 0.6 ? boll.forare : null;
+function anfallare(l) {
+  const f = bollforare(l); if (!f) return [];
+  const andra = iLaget(l).filter(a => a !== f && (demo || a !== lag[l].styr)), langst = a => (a.lag ? -a.x : a.x) + (a.fri ? 150 : 0);
+  return andra.sort((a, b) => langst(b) - langst(a)).slice(0, Math.ceil(andra.length * REGLER.anfallare));
+}
 function datorn(s, dt) {
   const mina = iLaget(s.lag), motMal = { x: s.lag ? V : HO, y: MY }, egetMal = { x: s.lag ? HO : V, y: MY };
   const d = avst(motMal, boll) || 1, gx = (motMal.x - boll.x) / d, gy = (motMal.y - boll.y) / d;
@@ -473,12 +518,19 @@ function datorn(s, dt) {
     const jagare = mina.filter(a => demo || a !== lag[s.lag].styr).sort((a, b) => avst(a, boll) - avst(b, boll))[0];
     const manniska = demo ? null : lag[s.lag].styr;
     const nara = [...coins].sort((a, b) => avst(a, s) - avst(b, s))[0];
-    if (s === jagare && !(manniska && avst(manniska, boll) < 60)) s.mal = "boll";
+    const framme = anfallare(s.lag), springFram = framme.includes(s);
+    s.fri = springFram ? friPlats(s, framme) : null;
+    if (boll.passTill === s) s.mal = { x: klamp(boll.x + boll.vx * 0.3, V + SR, HO - SR), y: klamp(boll.y + boll.vy * 0.3, T + SR, N - SR) };
+    else if (springFram && s.fri) s.mal = { ...s.fri };
+    else if (s === jagare && bollforare(s.lag) !== lag[s.lag].styr && !(manniska && avst(manniska, boll) < 60)) s.mal = "boll";
     else if (nara && avst(nara, s) < 320) s.mal = { x: nara.x, y: nara.y };
     else s.mal = { x: egetMal.x + (boll.x - egetMal.x) * 0.35, y: MY + (boll.y - MY) * 0.5 + (mina.indexOf(s) - 1) * 50 };
     s.vag = hittaVag(s, s.mal === "boll" ? { x: klamp(boll.x - gx * 24, V + SR, HO - SR), y: klamp(boll.y - gy * 24, T + SR, N - SR) } : s.mal, serBananer)
       || hittaVag(s, { x: egetMal.x + (s.lag ? -200 : 200), y: MY });      // ingen väg fram: gå hemåt
   }
+  // Den som gör sig fri springer hela vägen utan att stanna och tänka
+  if (s.fri && s.vag && lage === "spel" && avst(s, s.vag) < 12 && avst(s, s.fri) > 20) s.vag = hittaVag(s, s.fri);
+  if (s.fri && avst(s, s.fri) < 30 && tid - s.ropat > 4) { s.ropat = tid; rop(s.x, s.y - 60, "Här!", "#7ae582"); }
   if (!s.vag) return [0, 0];
   const nd = lage === "handel" ? 999 : avst(s, boll);
   s.fast = nd < 45 && s.mal === "boll" ? (s.fast || 0) + dt : 0;      // hur länge man trasslat med bollen
@@ -565,14 +617,18 @@ function uppdateraBoll(dt) {
   const fart = Math.hypot(boll.vx, boll.vy); boll.snurr += fart * dt * 0.05;
 
   // Den som är närmast bollen dribblar med den
-  const s = alla.filter(a => !a.flyg && a.halk <= 0 && a.stum <= 0).sort((a, b) => avst(a, boll) - avst(b, boll))[0];
+  const kan = alla.filter(a => !a.flyg && a.halk <= 0 && a.stum <= 0).sort((a, b) => avst(a, boll) - avst(b, boll));
+  let s = kan[0]; const f = boll.forare;
+  // En medspelare som springer förbi tar inte bollen från den som driver den
+  if (s && f && s !== f && s.lag === f.lag && tid - boll.forarTid < 0.3 && kan.includes(f) && avst(f, boll) < 45) s = f;
   if (s && boll.fri <= 0 && avst(s, boll) < 38 && fart < 420) {
     const m = 1 - Math.exp(-9 * dt);
     boll.vx += ((s.x + s.hx * 27 - boll.x) * 9 + s.vx - boll.vx) * m; boll.vy += ((s.y + s.hy * 27 - boll.y) * 9 + s.vy - boll.vy) * m;
     boll.agare = s.lag; boll.orord = 0; s.harBoll = true;
+    boll.forare = s; boll.forarTid = tid; boll.passTill = null;
   }
   const studsa = (n, k) => { if (!n) return false; const f = boll.vx * n[0] + boll.vy * n[1]; if (f < 0) { boll.vx -= (1 + k) * f * n[0]; boll.vy -= (1 + k) * f * n[1]; if (f < -120) ljud("studs"); } return true; };
-  if (boll.fri <= 0) for (const a of alla) if (!a.flyg) { if (studsa(utUrRund(boll, BR, a, SR - 3), 0.4)) boll.orord = 0; }
+  if (boll.fri <= 0) for (const a of alla) if (!a.flyg && !(a.fri && bollforare(a.lag))) { if (studsa(utUrRund(boll, BR, a, SR - 3), 0.4)) boll.orord = 0; }
   for (const l of [0, 1]) {
     const m = malvakt(l);
     if (studsa(utUrRund(boll, BR, m, m.r), 0.9)) { if (fart > 200) rop(m.x, m.y - 50, "Räddning!", "#fff"); boll.agare = l; boll.fri = Math.max(boll.fri, 0.2); }
@@ -640,7 +696,7 @@ function rop(x, y, t, farg) { effekter.push({ sort: "rop", x: klamp(x, 130, B - 
 
 function knuffaIsar() {
   for (let i = 0; i < alla.length; i++) for (let j = i + 1; j < alla.length; j++) {
-    const a = alla[i], b = alla[j], d = avst(a, b) || 0.01; if (a.flyg || b.flyg || d >= SR * 2) continue;
+    const a = alla[i], b = alla[j], d = avst(a, b) || 0.01; if (a.flyg || b.flyg || d >= SR * 2 || a.lag === b.lag && (a.fri || b.fri)) continue;
     const k = (SR * 2 - d) / 2, x = (b.x - a.x) / d * k, y = (b.y - a.y) / d * k; a.x -= x; a.y -= y; b.x += x; b.y += y;
   }
 }

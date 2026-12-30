@@ -36,6 +36,7 @@ Varje lag har en målvakt som åker fram och tillbaka. Den är gratis, kan inte 
 - Köpta spelare stannar i två perioder. Prickarna över namnet visar hur många som är kvar. Den sista spelaren i laget försvinner aldrig.
 - Torn, murar och bananskal hamnar framför din spelare, på din egen planhalva.
 - Den som driver bollen springer långsammare och långsammare. Skjut eller släpp bollen för att vila.
+- När någon i laget driver bollen springer hälften av medspelarna fram och gör sig fria. Vänd dig mot en av dem och skjut, så blir det en passning.
 - Torn har ammo. Mätaren ovanför visar hur mycket som är kvar. När den är slut försvinner tornet.
 - Tre hårda skott eller knuffar förstör ett torn eller en mur.
 - Svart laser och hål dödar direkt. Röd laser tar 10 liv av 100.
