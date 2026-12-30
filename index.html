@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Football Fight</title>
+<meta name="claude:search" content="Football Fight är ett spel för två spelare på samma tangentbord. Man spelar fotboll på en plan sedd uppifrån med hål, lasrar, bananskal och katapulter, samlar coins och köper vakttorn och nya spelare. Tecknad och färgglad stil.">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #14213d; overflow: hidden; color: #fff; font-family: "Arial Black", Arial, sans-serif; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; }
+  #meny { position: fixed; inset: 0; background: #14213df2; overflow: auto; padding: 16px; display: flex; }
+  #meny[hidden] { display: none; }
+  #ruta { margin: auto; width: min(1000px, 100%); text-align: center; }
+  h1 { margin: 0; font-size: clamp(34px, 8vw, 76px); line-height: 1.05; color: #ffe066; text-shadow: 0 5px 0 #b3541e; }
+  #ruta > p { font: 700 17px/1.45 Arial, sans-serif; max-width: 44em; margin: 12px auto; }
+  #lagen { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin: 16px 0; }
+  section { border-radius: 20px; padding: 14px 18px; }
+  section:first-child { background: #d62839; } section:last-child { background: #1d6fd8; }
+  h2 { margin: 0 0 8px; font-size: 24px; }
+  label { display: flex; align-items: center; justify-content: space-between; gap: 10px; font: 700 16px Arial, sans-serif; margin: 6px 0; }
+  input { width: 160px; height: 44px; border: 0; border-radius: 10px; padding: 0 12px; font: 700 17px Arial, sans-serif; color: #14213d; background: #fff; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 12px 0 0; text-align: left; font: 700 16px/1.5 Arial, sans-serif; }
+  dt { background: #14213d; border-radius: 8px; padding: 0 10px; text-align: center; } dd { margin: 0; }
+  button { font: inherit; font-size: 26px; border: 0; border-radius: 18px; padding: 12px 34px; background: #ffe066; color: #14213d; cursor: pointer; box-shadow: 0 5px 0 #b3541e; }
+  :focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<canvas id="spel" aria-label="Fotbollsplanen"></canvas>
+<div id="meny"><div id="ruta">
+  <h1>FOOTBALL FIGHT</h1>
+  <p id="regeltext"></p>
+  <div id="lagen">
+    <section><h2>Röda laget</h2>
+      <label>Din spelare heter <input id="namn0" maxlength="12" value="Röding" autocomplete="off"></label>
+      <label>Din extraspelare heter <input id="extra0" maxlength="12" value="Tomaten" autocomplete="off"></label>
+      <dl><dt>W A S D</dt><dd>spring</dd><dt>Mellanslag</dt><dd>skjut bollen, eller knuffa någon</dd><dt>1 och 2</dt><dd>bläddra i affären</dd><dt>3</dt><dd>köp</dd><dt>4</dt><dd>byt spelare</dd></dl></section>
+    <section><h2>Blåa laget</h2>
+      <label>Din spelare heter <input id="namn1" maxlength="12" value="Blåbär" autocomplete="off"></label>
+      <label>Din extraspelare heter <input id="extra1" maxlength="12" value="Smurfen" autocomplete="off"></label>
+      <dl><dt>← ↑ ↓ →</dt><dd>spring</dd><dt>Enter</dt><dd>skjut bollen, eller knuffa någon</dd><dt>U och I</dt><dd>bläddra i affären</dd><dt>O</dt><dd>köp</dd><dt>P</dt><dd>byt spelare</dd></dl></section>
+  </div>
+  <button id="start">Starta matchen</button>
+  <p>Esc pausar spelet. M stänger av ljudet.</p>
+</div></div>
+<script>
+"use strict";
+
+// =====================================================================
+//  ÄNDRA HÄR! Byt siffror, spara filen och ladda om sidan.
+// =====================================================================
+const REGLER = {
+  liv: 100,
+  coinsFranBorjan: 5,
+  coinsForMal: 15,          // mål är bästa sättet att bli rik
+  sekunderMellanCoins: 4,  // då kommer två nya, en på varje sida
+  mestCoinsPaPlanen: 10,
+  springfart: 215,
+  skottkraft: 640,
+  knuffSkada: 8,
+  rodLaserSkada: 10,         // svart laser: man dör direkt
+  mestSpelarePerLag: 5,
+  mestByggenPerLag: 8,
+  tornetsLiv: 3,             // så många bollträffar tål ett torn
+};
+
+// Spelarna. bra: 1 är vanlig, högre är bättre på att springa och skjuta.
+const SPELARE = {
+  egen:    { namn: "",             land: "",          bra: 1,    nr: 1,  hud: "#e8b48a", har: "#6b4226" },
+  extra:   { namn: "",             land: "",          bra: 1,    nr: 2,  hud: "#a56b43", har: "#2b2b2b" },
+  ronaldo: { namn: "Ronaldo",      land: "Portugal",  bra: 1.3,  nr: 7,  hud: "#d9a06f", har: "#241a14", flagga: ["|", "#046a38", "#da291c", "#da291c"] },
+  messi:   { namn: "Messi",        land: "Argentina", bra: 1.3,  nr: 10, hud: "#edbd96", har: "#6b3f1f", skagg: true, flagga: ["-", "#74acdf", "#ffffff", "#74acdf"] },
+  yamal:   { namn: "Lamine Yamal", land: "Spanien",   bra: 1.3,  nr: 19, hud: "#a06a45", har: "#d8b04a", flagga: ["-", "#aa151b", "#f1bf00", "#aa151b"] },
+  pinne:   { namn: "Pinne",        land: "Indien",    bra: 0.72, nr: 99, hud: "#c98d5f", har: "#241a14", smal: true, flagga: ["-", "#ff9933", "#ffffff", "#138808"] },
+};
+
+// Affären. pris = hur många coins det kostar.
+const AFFAR = [
+  { sort: "spelare", id: "pinne",   pris: 4,  om: "sämst men billigast" },
+  { sort: "spelare", id: "extra",   pris: 8,  om: "din egen extraspelare" },
+  { sort: "spelare", id: "ronaldo", pris: 15, om: "bäst" },
+  { sort: "spelare", id: "messi",   pris: 15, om: "bäst" },
+  { sort: "spelare", id: "yamal",   pris: 15, om: "bäst" },
+  { sort: "torn", id: "eld",    pris: 10, namn: "Eldtorn",    om: "sprutar eld på nära håll" },
+  { sort: "torn", id: "vatten", pris: 6,  namn: "Vattentorn", om: "sprutar bort motståndare" },
+  { sort: "torn", id: "blixt",  pris: 10, namn: "Blixttorn",  om: "blixten gör att man stannar" },
+  { sort: "torn", id: "gift",   pris: 8,  namn: "Gifttorn",   om: "man tappar liv en stund" },
+  { sort: "torn", id: "pistol", pris: 8,  namn: "Pistoltorn", om: "skjuter långt" },
+  { sort: "mur",    id: "mur",    pris: 3, namn: "Mur",       om: "stoppar bollen" },
+  { sort: "banan",  id: "banan",  pris: 2, namn: "Bananskal", om: "motståndarna halkar" },
+  { sort: "hjarta", id: "hjarta", pris: 4, namn: "Hjärta",    om: "ger din spelare 50 liv" },
+];
+
+// Vakttornen. rackvidd = hur långt de når, vila = sekunder mellan skotten.
+const TORN = {
+  eld:    { farg: "#e5383b", tecken: "🔥", rackvidd: 135, vila: 0.1,  skada: 1.5, fart: 260 },
+  vatten: { farg: "#2f80ed", tecken: "💧", rackvidd: 190, vila: 0.09, skada: 0.2, fart: 380 },
+  blixt:  { farg: "#f4c430", tecken: "⚡", rackvidd: 180, vila: 2.2,  skada: 14 },
+  gift:   { farg: "#8e44ad", tecken: "☠️", rackvidd: 210, vila: 2.0,  skada: 2,   fart: 280 },
+  pistol: { farg: "#2e9e4f", tecken: "🔫", rackvidd: 290, vila: 0.9,  skada: 7,   fart: 520 },
+};
+
+// Banan. Planen går från x 40 till 1240 och från y 80 till 600.
+// Allt här nedanför kommer också på andra sidan, så att det blir rättvist.
+const BANA = {
+  vaggar:     [{ x: 330, y: 150, b: 24, h: 110 }, { x: 430, y: 440, b: 110, h: 24 }],
+  hal:        [{ x: 425, y: 250, r: 27 }, { x: 290, y: 520, r: 27 }, { x: 640, y: 135, r: 27 }],
+  lasrar:     [{ x1: 342, y1: 82, x2: 342, y2: 150, svart: false }, { x1: 485, y1: 464, x2: 485, y2: 598, svart: true }, { x1: 590, y1: 215, x2: 690, y2: 215, svart: false }],
+  bananskal:  [{ x: 530, y: 170 }, { x: 240, y: 260 }],
+  katapulter: [{ x: 170, y: 150 }],
+};
+
+const TANGENTER = [
+  { upp: "KeyW", ner: "KeyS", vanster: "KeyA", hoger: "KeyD", skjut: "Space", bak: "Digit1", fram: "Digit2", kop: "Digit3", byt: "Digit4" },
+  { upp: "ArrowUp", ner: "ArrowDown", vanster: "ArrowLeft", hoger: "ArrowRight", skjut: "Enter", bak: "KeyU", fram: "KeyI", kop: "KeyO", byt: "KeyP" },
+];
+const LAG = [{ namn: "Röda laget", farg: "#e5383b", mork: "#8f1b22" }, { namn: "Blåa laget", farg: "#2f80ed", mork: "#174a94" }];
+
+// =====================================================================
+//  Själva spelet
+// =====================================================================
+const B = 1280, H = 720, V = 40, HO = 1240, T = 80, N = 600, MX = 640, MY = 340, MAL = 75;
+const SR = 16, BR = 12, TR = 24;    // storlek på spelare, boll och torn
+const FONT = '"Arial Black", Arial, sans-serif';
+const $ = id => document.getElementById(id);
+const canvas = $("spel"), c = canvas.getContext("2d");
+const avst = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const klamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const slump = (a, b) => a + Math.random() * (b - a);
+
+const spegla = {
+  vaggar: v => ({ ...v, x: B - v.x - v.b, y: 2 * MY - v.y - v.h }),
+  lasrar: l => ({ ...l, x1: B - l.x1, x2: B - l.x2, y1: 2 * MY - l.y1, y2: 2 * MY - l.y2 }),
+};
+for (const k in BANA) BANA[k] = BANA[k].flatMap(d => [d, (spegla[k] || (p => ({ ...p, x: B - p.x, y: 2 * MY - p.y })))(d)]);
+
+let skala = 1;
+function anpassa() {
+  const s = Math.min(innerWidth / B, innerHeight / H), d = Math.min(devicePixelRatio || 1, 2);
+  canvas.style.width = B * s + "px"; canvas.style.height = H * s + "px";
+  canvas.width = Math.round(B * s * d); canvas.height = Math.round(H * s * d); skala = canvas.width / B;
+}
+addEventListener("resize", anpassa); anpassa();
+
+// lage: "meny", "redo", "spel", "mal", "slut"
+let lage = "meny", lageTid = 0, tid = 0, paus = false, ljudPa = true, demo = false;
+let lag, alla, boll, coins, bananer, byggen, skott, effekter, katapulter, coinTid, bananTid, skak = 0, senasteMal = 0, vinnare = -1, orsak = "";
+const nere = new Set();
+const namn = [["Röding", "Tomaten"], ["Blåbär", "Smurfen"]];
+
+function nySpelare(l, id) {
+  const typ = SPELARE[id], i = alla.filter(s => s.lag === l).length;
+  const s = { lag: l, id, typ, namn: id === "egen" ? namn[l][0] : id === "extra" ? namn[l][1] : typ.namn, vx: 0, vy: 0, liv: REGLER.liv,
+    halk: 0, stum: 0, gift: 0, flyg: null, vila: 0, spark: 0, laser: 0, steg: 0, tank: 0, mal: null, vag: null };
+  hem(s, i); alla.push(s); return s;
+}
+function hem(s, i) {
+  s.x = s.lag ? B - 150 - (i % 2) * 50 : 150 + (i % 2) * 50; s.y = MY + [0, -70, 70, -35, 35][i % 5];
+  s.vx = s.vy = 0; s.hx = s.lag ? -1 : 1; s.hy = 0; s.flyg = null; s.halk = s.stum = 0; s.mal = s.vag = null;
+}
+function nyBoll() { boll = { x: MX, y: MY, vx: 0, vy: 0, snurr: 0, flyg: null, agare: -1, fri: 0, orord: 0 }; }
+function bytLage(l) { lage = l; lageTid = 0; }
+function nyMatch() {
+  alla = []; coins = []; byggen = []; skott = []; effekter = []; coinTid = 0; bananTid = 0; paus = false; vinnare = -1;
+  bananer = BANA.bananskal.map(b => ({ ...b, lag: -1 }));
+  katapulter = BANA.katapulter.map(k => ({ ...k, vila: 0, anim: 0 }));
+  lag = [0, 1].map(i => ({ coins: REGLER.coinsFranBorjan, val: 0, poang: 0, styr: null }));
+  lag.forEach((l, i) => { l.styr = nySpelare(i, "egen"); });
+  nyBoll();
+}
+nyMatch();
+
+// ---------- Meny ----------
+$("regeltext").textContent = `Slå ut hela motståndarlaget så vinner du! Varje mål ger ${REGLER.coinsForMal} coins, och på planen ligger det fler. Köp vakttorn och nya spelare för dina coins. Akta dig för hålen och de svarta lasrarna!`;
+const falt = [["namn0", 0, 0], ["extra0", 0, 1], ["namn1", 1, 0], ["extra1", 1, 1]];
+try { for (const [id] of falt) $(id).value = localStorage.getItem("ff-" + id) || $(id).value; } catch {}
+function starta() {
+  for (const [id, l, i] of falt) {
+    namn[l][i] = $(id).value.trim() || $(id).defaultValue;
+    try { localStorage.setItem("ff-" + id, namn[l][i]); } catch {}
+  }
+  document.activeElement?.blur(); $("meny").hidden = true; nere.clear();
+  startaLjud(); nyMatch(); bytLage("redo"); ljud("vissla");
+}
+function tillMeny() { paus = false; bytLage("meny"); $("meny").hidden = false; }
+$("start").addEventListener("click", starta);
+
+// ---------- Tangentbord ----------
+addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target instanceof HTMLInputElement) { if (e.key === "Enter") starta(); return; }
+  const knapp = e.code === "NumpadEnter" ? "Enter" : e.code;
+  if (TANGENTER.some(t => Object.values(t).includes(knapp))) e.preventDefault();   // annars kan sidan scrolla
+  if (e.repeat) return;
+  nere.add(knapp);
+  if (knapp === "KeyM") ljudPa = !ljudPa;
+  if (knapp === "Escape" && lage !== "meny" && lage !== "slut") { paus = !paus; return; }
+  if (knapp === "KeyN" && (paus || lage === "slut")) return tillMeny();
+  if (knapp === "Space" || knapp === "Enter") {
+    if (paus) { paus = false; return; }
+    if (lage === "meny" || lage === "slut" && lageTid > 1.5) return starta();
+  }
+  if (lage !== "spel" || paus) return;
+  TANGENTER.forEach((t, i) => {
+    const l = lag[i];
+    if (knapp === t.skjut && l.styr) skjut(l.styr);
+    if (knapp === t.bak) { l.val = (l.val + AFFAR.length - 1) % AFFAR.length; ljud("klick"); }
+    if (knapp === t.fram) { l.val = (l.val + 1) % AFFAR.length; ljud("klick"); }
+    if (knapp === t.kop) kop(i);
+    if (knapp === t.byt) byt(i);
+  });
+});
+addEventListener("keyup", e => nere.delete(e.code === "NumpadEnter" ? "Enter" : e.code));
+addEventListener("blur", () => { nere.clear(); if (lage === "spel") paus = true; });
+canvas.addEventListener("pointerdown", () => { window.focus(); startaLjud(); if (paus) paus = false; else if (lage === "slut" && lageTid > 0.8) starta(); });
+
+const iLaget = l => alla.filter(s => s.lag === l);
+function byt(l) {
+  const mina = iLaget(l); if (!mina.length) { lag[l].styr = null; return; }
+  lag[l].styr = mina[(mina.indexOf(lag[l].styr) + 1) % mina.length];
+  lag[l].styr.vag = null; ljud("klick");
+}
+
+// ---------- Affären ----------
+function vara(i, l) { const v = AFFAR[i]; return v.namn || (v.id === "extra" ? namn[l][1] : SPELARE[v.id].namn); }
+function plats(x, y, r) {      // är det ledigt här?
+  return x > V + r && x < HO - r && y > T + r && y < N - r
+    && BANA.hal.every(h => avst(h, { x, y }) > h.r + r + 8)
+    && vaggar().every(v => Math.hypot(x - klamp(x, v.x, v.x + v.b), y - klamp(y, v.y, v.y + v.h)) > r + 3)
+    && BANA.lasrar.every(q => tillLinje(x, y, q) > r + 6)
+    && katapulter.every(k => avst(k, { x, y }) > r + 30)
+    && byggen.every(b => b.typ === "mur" || avst(b, { x, y }) > r + TR + 3);
+}
+function ledigPlats(x1, x2, y1 = T, y2 = N) {
+  for (let i = 0; i < 200; i++) { const p = { x: slump(x1, x2), y: slump(y1, y2) }; if (plats(p.x, p.y, 24)) return p; }
+  return { x: MX, y: MY };
+}
+function kop(l) {
+  const v = AFFAR[lag[l].val], s = lag[l].styr; if (!s) return;
+  const nej = t => { rop(s.x, s.y - 50, t, "#fff"); ljud("nej"); };
+  if (lag[l].coins < v.pris) return nej("För få coins!");
+  if (v.sort === "spelare") {
+    if (iLaget(l).length >= REGLER.mestSpelarePerLag) return nej("Laget är fullt!");
+    if (iLaget(l).some(a => a.id === v.id)) return nej("Finns redan i laget!");
+    const ny = nySpelare(l, v.id); rop(ny.x, ny.y - 50, "Välkommen " + ny.namn + "!", "#ffe066");
+  } else if (v.sort === "hjarta") {
+    if (s.liv >= REGLER.liv) return nej("Du har redan fullt med liv!");
+    s.liv = Math.min(REGLER.liv, s.liv + 50); s.gift = 0; rop(s.x, s.y - 50, "+50 liv", "#ff8fa3");
+  } else {
+    if (s.flyg) return;
+    const x = s.x + s.hx * 48, y = s.y + s.hy * 48, r = v.sort === "torn" ? TR : v.sort === "mur" ? 32 : 10;
+    if (l ? x < MX + 40 : x > MX - 40) return nej("Bygg på din egen sida!");
+    if (Math.abs(y - MY) < MAL + 35 && (l ? x > HO - 110 : x < V + 110)) return nej("Inte framför målet!");
+    if (!plats(x, y, r)) return nej("Får inte plats här!");
+    if (v.sort === "banan") bananer.push({ x, y, lag: l });
+    else {
+      if (byggen.filter(b => b.lag === l).length >= REGLER.mestByggenPerLag) return nej("Du har för många byggen!");
+      byggen.push({ x, y, lag: l, typ: v.id, liv: REGLER.tornetsLiv, vila: 0.5, traff: 0, ...(v.id === "mur" ? { b: 26, h: 64 } : {}) });
+    }
+    damm(x, y, 12, ["#fff", "#d9c7a0"]);
+  }
+  lag[l].coins -= v.pris; ljud("kop");
+}
+// Alla väggar: banans egna och de murar man köpt.
+const vaggar = () => [...BANA.vaggar, ...byggen.filter(b => b.typ === "mur").map(b => ({ x: b.x - 13, y: b.y - 32, b: 26, h: 64, bygge: b }))];
+
+// ---------- Hjälp för krockar ----------
+function tillLinje(x, y, l) {
+  const dx = l.x2 - l.x1, dy = l.y2 - l.y1, t = klamp(((x - l.x1) * dx + (y - l.y1) * dy) / (dx * dx + dy * dy), 0, 1);
+  return Math.hypot(x - l.x1 - dx * t, y - l.y1 - dy * t);
+}
+function utUrVagg(o, r, v) {
+  const nx = klamp(o.x, v.x, v.x + v.b), ny = klamp(o.y, v.y, v.y + v.h), dx = o.x - nx, dy = o.y - ny, d = Math.hypot(dx, dy);
+  if (d >= r) return null;
+  if (d > 0.01) { o.x = nx + dx / d * r; o.y = ny + dy / d * r; return [dx / d, dy / d]; }
+  const ut = [[o.x - v.x, -1, 0], [v.x + v.b - o.x, 1, 0], [o.y - v.y, 0, -1], [v.y + v.h - o.y, 0, 1]].sort((a, b) => a[0] - b[0])[0];
+  o.x += ut[1] * (ut[0] + r); o.y += ut[2] * (ut[0] + r); return [ut[1], ut[2]];
+}
+function utUrRund(o, r, p, pr) {
+  const dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 0.01;
+  if (d >= r + pr) return null;
+  o.x = p.x + dx / d * (r + pr); o.y = p.y + dy / d * (r + pr); return [dx / d, dy / d];
+}
+function serVarandra(a, b) {
+  const v = vaggar();
+  for (let t = 0.05; t < 1; t += 0.05) { const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t; if (v.some(q => x > q.x && x < q.x + q.b && y > q.y && y < q.y + q.h)) return false; }
+  return true;
+}
+// Lasrarna blinkar: 0 = av, 1 = snart på, 2 = på
+function laserLage(i) { const t = (tid + i * 0.9) % 4.2; return t < 2.2 ? 2 : t > 3.5 ? 1 : 0; }
+
+// ---------- Skada ----------
+function skada(s, n, text = true) {
+  if (!alla.includes(s)) return;
+  s.liv -= n;
+  if (text) rop(s.x, s.y - 46, "-" + n, "#ff6b6b");
+  if (s.liv <= 0) dor(s, "");
+}
+function dor(s, varfor, hal) {
+  if (!alla.includes(s)) return;
+  alla.splice(alla.indexOf(s), 1);
+  effekter.push({ sort: hal ? "faller" : "spoke", x: hal ? hal.x : s.x, y: hal ? hal.y : s.y, s, liv: 1.3, max: 1.3 });
+  rop(s.x, s.y - 60, varfor || s.namn + " dog!", "#fff"); ljud("dor"); skak = 10;
+  if (lag[s.lag].styr === s) byt(s.lag);
+}
+
+// ---------- Skjuta och knuffa ----------
+function skjut(s, mot) {
+  if (s.vila > 0 || s.halk > 0 || s.stum > 0 || s.flyg) return;
+  s.vila = 0.35; s.spark = 0.18;
+  let hx = s.hx, hy = s.hy;
+  const fot = { x: s.x + hx * 16, y: s.y + hy * 16 };
+  if (!boll.flyg && avst(fot, boll) < 40) {
+    const g = { x: s.lag ? V : HO, y: MY + slump(-45, 45) }, d = avst(g, boll) || 1, gx = (g.x - boll.x) / d, gy = (g.y - boll.y) / d;
+    if (mot || hx * gx + hy * gy > 0.88) { hx = gx; hy = gy; }     // lite hjälp att sikta på målet
+    const k = REGLER.skottkraft * s.typ.bra;
+    boll.vx = hx * k; boll.vy = hy * k; boll.agare = s.lag; boll.fri = 0.3; boll.orord = 0;
+    damm(boll.x, boll.y, 6, ["#fff"]); ljud("spark"); return;
+  }
+  let traff = false;
+  for (const a of [...alla]) if (a.lag !== s.lag && !a.flyg && avst(fot, a) < 38) {
+    a.vx = hx * 430; a.vy = hy * 430; a.stum = Math.max(a.stum, 0.3); skada(a, REGLER.knuffSkada); traff = true;
+  }
+  for (const b of [...byggen]) if (b.lag !== s.lag && avst(fot, b) < 44) { slaBygge(b); traff = true; }
+  ljud(traff ? "smack" : "svisch");
+}
+function slaBygge(b) {
+  if (b.traff > 0) return;
+  b.traff = 0.3; b.liv--; ljud("smack"); damm(b.x, b.y, 10, ["#d9c7a0", "#8d99ae"]);
+  if (b.liv <= 0) { byggen.splice(byggen.indexOf(b), 1); rop(b.x, b.y - 30, "KRASCH!", "#ffe066"); skak = 8; }
+}
+
+// ---------- Datorns spelare ----------
+const RUTA = 20, KOL = (HO - V) / RUTA, RAD = (N - T) / RUTA;
+function hittaVag(s, mal) {
+  const rx = o => klamp(Math.floor((o.x - V) / RUTA), 0, KOL - 1), ry = o => klamp(Math.floor((o.y - T) / RUTA), 0, RAD - 1);
+  const start = ry(s) * KOL + rx(s), slut = ry(mal) * KOL + rx(mal);
+  if (start === slut) return mal;
+  const v = vaggar(), farlig = i => {
+    const x = V + (i % KOL + 0.5) * RUTA, y = T + (Math.floor(i / KOL) + 0.5) * RUTA;
+    return BANA.hal.some(h => avst(h, { x, y }) < h.r + 24)
+      || v.some(q => Math.hypot(x - klamp(x, q.x, q.x + q.b), y - klamp(y, q.y, q.y + q.h)) < SR + 3)
+      || BANA.lasrar.some(l => tillLinje(x, y, l) < SR + 8)
+      || katapulter.some(k => avst(k, { x, y }) < 36)
+      || byggen.some(b => b.typ !== "mur" && avst(b, { x, y }) < TR + SR + 2)
+      || bananer.some(b => b.lag !== s.lag && avst(b, { x, y }) < 28);
+  };
+  const fran = new Int32Array(KOL * RAD).fill(-1), ko = [slut]; fran[slut] = slut;
+  for (let q = 0; q < ko.length && fran[start] < 0; q++) {
+    const i = ko[q], x = i % KOL, y = Math.floor(i / KOL);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const a = x + dx, b = y + dy, j = b * KOL + a;
+      if (a < 0 || b < 0 || a >= KOL || b >= RAD || fran[j] >= 0 || (j !== start && farlig(j))) continue;
+      fran[j] = i; ko.push(j);
+    }
+  }
+  if (fran[start] < 0) return null;
+  let i = start; for (let k = 0; k < 2 && i !== slut; k++) i = fran[i];
+  return i === slut ? mal : { x: V + (i % KOL + 0.5) * RUTA, y: T + (Math.floor(i / KOL) + 0.5) * RUTA };
+}
+function datorn(s, dt) {
+  const mina = iLaget(s.lag), motMal = { x: s.lag ? V : HO, y: MY }, egetMal = { x: s.lag ? HO : V, y: MY };
+  const d = avst(motMal, boll) || 1, gx = (motMal.x - boll.x) / d, gy = (motMal.y - boll.y) / d;
+  s.tank -= dt;
+  if (s.tank <= 0) {
+    s.tank = 0.25;
+    const jagare = mina.filter(a => demo || a !== lag[s.lag].styr).sort((a, b) => avst(a, boll) - avst(b, boll))[0];
+    const manniska = demo ? null : lag[s.lag].styr;
+    const nara = [...coins].sort((a, b) => avst(a, s) - avst(b, s))[0];
+    if (s === jagare && !(manniska && avst(manniska, boll) < 60)) s.mal = "boll";
+    else if (nara && avst(nara, s) < 320) s.mal = { x: nara.x, y: nara.y };
+    else s.mal = { x: egetMal.x + (boll.x - egetMal.x) * 0.35, y: MY + (boll.y - MY) * 0.5 + (mina.indexOf(s) - 1) * 50 };
+    s.vag = hittaVag(s, s.mal === "boll" ? { x: klamp(boll.x - gx * 24, V + SR, HO - SR), y: klamp(boll.y - gy * 24, T + SR, N - SR) } : s.mal)
+      || hittaVag(s, { x: egetMal.x + (s.lag ? -200 : 200), y: MY });      // ingen väg fram: gå hemåt
+  }
+  if (!s.vag) return [0, 0];
+  const nd = avst(s, boll);
+  s.fast = nd < 45 && s.mal === "boll" ? (s.fast || 0) + dt : 0;      // hur länge man trasslat med bollen
+  if (nd < 42 && s.mal === "boll") {
+    const fram = ((boll.x - s.x) * gx + (boll.y - s.y) * gy) / (nd || 1);
+    if (fram > 0.2 || s.fast > 1.5) { s.fast = 0; s.hx = gx; s.hy = gy; skjut(s, true); }
+  }
+  const fi = alla.find(a => a.lag !== s.lag && !a.flyg && avst(a, s) < 40);
+  if (fi && s.vila <= 0 && Math.random() < dt * 1.5) { const q = avst(fi, s) || 1; s.hx = (fi.x - s.x) / q; s.hy = (fi.y - s.y) / q; skjut(s); }
+  let x = s.vag.x - s.x, y = s.vag.y - s.y; const q = Math.hypot(x, y);
+  if (q < 5) return [0, 0];
+  x /= q; y /= q;
+  for (const h of BANA.hal) { const a = avst(h, s); if (a < h.r + 26) { x += (s.x - h.x) / a * 1.6; y += (s.y - h.y) / a * 1.6; } }
+  const l = Math.hypot(x, y) || 1; return [x / l, y / l];
+}
+
+// ---------- Spelare ----------
+function kasta(o, x, y, sek) { o.flyg = { x0: o.x, y0: o.y, x1: x, y1: y, t: 0, T: sek }; o.vx = o.vy = 0; ljud("katapult"); }
+function flyger(o, dt) {
+  const f = o.flyg; f.t += dt; const q = Math.min(1, f.t / f.T);
+  o.x = f.x0 + (f.x1 - f.x0) * q; o.y = f.y0 + (f.y1 - f.y0) * q; o.z = Math.sin(q * Math.PI) * 170;
+  if (q >= 1) { o.flyg = null; o.z = 0; damm(o.x, o.y, 12, ["#d9c7a0", "#fff"]); ljud("studs"); }
+}
+function uppdateraSpelare(s, dt) {
+  for (const k of ["halk", "stum", "gift", "vila", "spark", "laser"]) s[k] = Math.max(0, s[k] - dt);
+  if (s.gift > 0) { skada(s, 5 * dt, false); if (!alla.includes(s)) return; }
+  if (s.flyg) { flyger(s, dt); return; }
+  let x = 0, y = 0;
+  if (s.halk <= 0 && s.stum <= 0) {
+    if (lag[s.lag].styr === s && !demo) {
+      const t = TANGENTER[s.lag];
+      x = nere.has(t.hoger) - nere.has(t.vanster); y = nere.has(t.ner) - nere.has(t.upp);
+      const l = Math.hypot(x, y); if (l) { x /= l; y /= l; }
+    } else [x, y] = datorn(s, dt);
+    if (!alla.includes(s)) return;
+    if (x || y) { s.hx = x; s.hy = y; }
+    const fart = REGLER.springfart * s.typ.bra * (s.gift > 0 ? 0.75 : 1), m = 1 - Math.exp(-12 * dt);
+    s.vx += (x * fart - s.vx) * m; s.vy += (y * fart - s.vy) * m;
+  } else { const m = Math.exp(-(s.halk > 0 ? 0.8 : 3.5) * dt); s.vx *= m; s.vy *= m; }
+  s.x += s.vx * dt; s.y += s.vy * dt; s.steg += Math.hypot(s.vx, s.vy) * dt * 0.06;
+
+  for (const v of vaggar()) utUrVagg(s, SR, v);
+  for (const b of byggen) if (b.typ !== "mur") utUrRund(s, SR, b, TR);
+  s.x = klamp(s.x, V + SR, HO - SR); s.y = klamp(s.y, T + SR, N - SR);
+
+  for (const h of BANA.hal) if (avst(h, s) < h.r - 3) return dor(s, s.namn + " ramlade i hålet!", h);
+  for (let i = 0; i < BANA.lasrar.length; i++) {
+    const l = BANA.lasrar[i];
+    if (laserLage(i) !== 2 || tillLinje(s.x, s.y, l) > SR - 2) continue;
+    if (l.svart) return dor(s, "Svart laser!");
+    if (s.laser <= 0) { s.laser = 0.7; ljud("laser"); skada(s, REGLER.rodLaserSkada); if (!alla.includes(s)) return; }
+  }
+  for (const b of bananer) if (b.lag !== s.lag && s.halk <= 0 && avst(b, s) < 22) {
+    const f = Math.hypot(s.vx, s.vy); s.halk = 0.9;
+    const u = f > 40 ? [s.vx / f, s.vy / f] : [s.hx, s.hy];
+    s.vx = u[0] * 330; s.vy = u[1] * 330; b.bort = true; rop(s.x, s.y - 50, "Hoppsan!", "#ffe066"); ljud("halk");
+  }
+  bananer = bananer.filter(b => !b.bort);
+  for (const k of katapulter) if (k.vila <= 0 && avst(k, s) < 26) {
+    k.vila = 3; k.anim = 0.5; const p = ledigPlats(k.x < MX ? 760 : 240, k.x < MX ? 1040 : 520); kasta(s, p.x, p.y, 1.1); return;
+  }
+  for (const m of coins) if (!m.bort && avst(m, s) < 30) { m.bort = true; lag[s.lag].coins++; rop(m.x, m.y - 20, "+1", "#ffe066"); ljud("coin"); }
+  coins = coins.filter(m => !m.bort);
+}
+
+// ---------- Bollen ----------
+function uppdateraBoll(dt) {
+  boll.fri = Math.max(0, boll.fri - dt); boll.orord += dt;
+  if (boll.flyg) return flyger(boll, dt);
+  if (boll.orord > 15) { damm(boll.x, boll.y, 10, ["#fff"]); nyBoll(); return; }
+  const broms = Math.exp(-0.9 * dt); boll.vx *= broms; boll.vy *= broms;
+  boll.x += boll.vx * dt; boll.y += boll.vy * dt;
+  const fart = Math.hypot(boll.vx, boll.vy); boll.snurr += fart * dt * 0.05;
+
+  // Den som är närmast bollen dribblar med den
+  const s = alla.filter(a => !a.flyg && a.halk <= 0 && a.stum <= 0).sort((a, b) => avst(a, boll) - avst(b, boll))[0];
+  if (s && boll.fri <= 0 && avst(s, boll) < 38 && fart < 420) {
+    const m = 1 - Math.exp(-9 * dt);
+    boll.vx += ((s.x + s.hx * 27 - boll.x) * 9 + s.vx - boll.vx) * m; boll.vy += ((s.y + s.hy * 27 - boll.y) * 9 + s.vy - boll.vy) * m;
+    boll.agare = s.lag; boll.orord = 0;
+  }
+  const studsa = (n, k) => { if (!n) return false; const f = boll.vx * n[0] + boll.vy * n[1]; if (f < 0) { boll.vx -= (1 + k) * f * n[0]; boll.vy -= (1 + k) * f * n[1]; if (f < -120) ljud("studs"); } return true; };
+  if (boll.fri <= 0) for (const a of alla) if (!a.flyg) { if (studsa(utUrRund(boll, BR, a, SR - 3), 0.4)) boll.orord = 0; }
+  for (const v of vaggar()) if (studsa(utUrVagg(boll, BR, v), 0.7) && v.bygge && fart > 330 && boll.agare !== v.bygge.lag) slaBygge(v.bygge);
+  for (const b of [...byggen]) if (b.typ !== "mur" && studsa(utUrRund(boll, BR, b, TR), 0.7) && fart > 330 && boll.agare !== b.lag) slaBygge(b);
+
+  if (boll.y < T + BR) { boll.y = T + BR; studsa([0, 1], 0.7); }
+  if (boll.y > N - BR) { boll.y = N - BR; studsa([0, -1], 0.7); }
+  if (Math.abs(boll.y - MY) < MAL - 6) {
+    if (boll.x < V - 8) return gjordeMal(1);
+    if (boll.x > HO + 8) return gjordeMal(0);
+  } else {
+    if (boll.x < V + BR) { boll.x = V + BR; studsa([1, 0], 0.7); }
+    if (boll.x > HO - BR) { boll.x = HO - BR; studsa([-1, 0], 0.7); }
+  }
+  // Snabba bollar flyger över hålen, långsamma ramlar i
+  for (const h of BANA.hal) if (avst(h, boll) < h.r - 6 && fart < 450) { rop(h.x, h.y - 40, "Bollen ramlade i!", "#fff"); ljud("halk"); nyBoll(); return; }
+  for (const k of katapulter) if (k.vila <= 0 && avst(k, boll) < 26) {
+    k.vila = 3; k.anim = 0.5; const p = ledigPlats(k.x < MX ? 850 : 200, k.x < MX ? 1080 : 430, 220, 460); kasta(boll, p.x, p.y, 1.1); boll.agare = k.x < MX ? 0 : 1; return;
+  }
+}
+function gjordeMal(l) {
+  lag[l].poang++; lag[l].coins += REGLER.coinsForMal; senasteMal = l; bytLage("mal"); ljud("mal"); skak = 12;
+  for (let i = 0; i < 90; i++) effekter.push({ sort: "damm", x: slump(0, B), y: slump(-200, 0), vx: slump(-50, 50), vy: slump(180, 340), r: slump(4, 9), farg: [LAG[l].farg, "#ffe066", "#fff"][i % 3], liv: 2.4, max: 2.4 });
+}
+
+// ---------- Vakttornen ----------
+function uppdateraTorn(b, dt) {
+  b.traff = Math.max(0, b.traff - dt); b.vila -= dt;
+  if (b.typ === "mur" || b.vila > 0) return;
+  const t = TORN[b.typ];
+  const a = alla.filter(s => s.lag !== b.lag && !s.flyg && avst(s, b) < t.rackvidd).sort((p, q) => avst(p, b) - avst(q, b)).find(s => serVarandra(b, s));
+  if (!a) { b.vila = 0.1; return; }
+  b.vila = t.vila;
+  if (b.typ === "blixt") {
+    effekter.push({ sort: "blixt", x: b.x, y: b.y - 34, x2: a.x, y2: a.y - 10, liv: 0.25, max: 0.25 });
+    a.stum = Math.max(a.stum, 0.4); ljud("blixt"); skada(a, t.skada); return;
+  }
+  const v = Math.atan2(a.y - b.y, a.x - b.x) + (b.typ === "eld" ? slump(-0.25, 0.25) : b.typ === "vatten" ? slump(-0.1, 0.1) : 0);
+  skott.push({ typ: b.typ, lag: b.lag, x: b.x + Math.cos(v) * TR, y: b.y + Math.sin(v) * TR, vx: Math.cos(v) * t.fart, vy: Math.sin(v) * t.fart, liv: (t.rackvidd + 20) / t.fart });
+  ljud(b.typ);
+}
+function uppdateraSkott(dt) {
+  const v = vaggar();
+  for (const k of skott) {
+    k.x += k.vx * dt; k.y += k.vy * dt; k.liv -= dt;
+    if (v.some(q => k.x > q.x && k.x < q.x + q.b && k.y > q.y && k.y < q.y + q.h)) k.liv = 0;
+    const s = k.liv > 0 && alla.find(a => a.lag !== k.lag && !a.flyg && avst(a, k) < SR + 6);
+    if (!s) continue;
+    k.liv = 0;
+    if (k.typ === "vatten") { s.vx += k.vx * 0.22; s.vy += k.vy * 0.22; }
+    if (k.typ === "gift") { s.gift = 4; rop(s.x, s.y - 50, "Gift!", "#d291ff"); }
+    skada(s, TORN[k.typ].skada, k.typ === "pistol");
+  }
+  skott = skott.filter(k => k.liv > 0);
+}
+
+// ---------- Allt som händer ----------
+function damm(x, y, antal, farger) {
+  for (let i = 0; i < antal; i++) { const v = slump(0, 6.3), f = slump(40, 170); effekter.push({ sort: "damm", x, y, vx: Math.cos(v) * f, vy: Math.sin(v) * f, r: slump(2, 6), farg: farger[i % farger.length], liv: 0.45, max: 0.45 }); }
+}
+function rop(x, y, t, farg) { effekter.push({ sort: "rop", x: klamp(x, 130, B - 130), y: Math.max(y, 100), t, farg, liv: 1.2, max: 1.2 }); }
+
+function uppdatera(dt) {
+  if (lage === "meny") return;
+  tid += dt; lageTid += dt; skak = Math.max(0, skak - 25 * dt);
+  for (const e of effekter) { e.liv -= dt; if (e.sort === "damm") { e.x += e.vx * dt; e.y += e.vy * dt; } else if (e.sort === "rop" || e.sort === "spoke") e.y -= 28 * dt; }
+  effekter = effekter.filter(e => e.liv > 0);
+  if (lage === "redo") { if (lageTid > 1.4) bytLage("spel"); return; }
+  if (lage === "mal" && lageTid > 2) {
+    nyBoll(); skott = []; [0, 1].forEach(l => iLaget(l).forEach(hem)); bytLage("redo");
+  }
+  if (lage !== "spel") return;
+
+  coinTid -= dt; bananTid += dt;
+  if (coinTid <= 0) {
+    coinTid = REGLER.sekunderMellanCoins;
+    if (coins.length < REGLER.mestCoinsPaPlanen) { const p = ledigPlats(V + 40, MX); for (const q of [p, { x: B - p.x, y: 2 * MY - p.y }]) if (plats(q.x, q.y, 12)) coins.push(q); }
+  }
+  if (bananTid > 12) { bananTid = 0; if (bananer.filter(b => b.lag < 0).length < 4) bananer.push({ ...ledigPlats(260, 1020), lag: -1 }); }
+  for (const k of katapulter) { k.vila = Math.max(0, k.vila - dt); k.anim = Math.max(0, k.anim - dt); }
+  for (const s of [...alla]) if (alla.includes(s)) uppdateraSpelare(s, dt);
+  for (let i = 0; i < alla.length; i++) for (let j = i + 1; j < alla.length; j++) {
+    const a = alla[i], b = alla[j], d = avst(a, b) || 0.01; if (a.flyg || b.flyg || d >= SR * 2) continue;
+    const k = (SR * 2 - d) / 2, x = (b.x - a.x) / d * k, y = (b.y - a.y) / d * k; a.x -= x; a.y -= y; b.x += x; b.y += y;
+  }
+  uppdateraBoll(dt);
+  for (const b of [...byggen]) uppdateraTorn(b, dt);
+  uppdateraSkott(dt);
+  const kvar = [iLaget(0).length, iLaget(1).length];
+  if (!kvar[0] && !kvar[1]) vinst(-1, "Alla spelare dog samtidigt!");
+  else if (!kvar[0] || !kvar[1]) vinst(kvar[0] ? 0 : 1, "Alla motståndare är döda!");
+}
+function vinst(l, varfor) { vinnare = l; orsak = varfor; bytLage("slut"); ljud("seger"); }
+
+// ---------- Ljud (datorn gör dem själv) ----------
+let ac = null; const senast = {};
+function startaLjud() { try { ac = ac || new AudioContext(); if (ac.state === "suspended") ac.resume(); } catch { ac = null; } }
+function ton(a, b, langd, styrka, typ = "sine", vanta = 0) {
+  const t = ac.currentTime + vanta, o = ac.createOscillator(), g = ac.createGain();
+  o.type = typ; o.frequency.setValueAtTime(a, t); o.frequency.exponentialRampToValueAtTime(b, t + langd);
+  g.gain.setValueAtTime(styrka, t); g.gain.exponentialRampToValueAtTime(0.001, t + langd);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + langd);
+}
+function brus(langd, styrka, hz) {
+  const n = Math.floor(ac.sampleRate * langd), buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  const k = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  k.buffer = buf; f.type = "bandpass"; f.frequency.value = hz; g.gain.value = styrka; k.connect(f).connect(g).connect(ac.destination); k.start();
+}
+const LJUD = {
+  spark: () => ton(220, 60, 0.12, 0.45, "triangle"), studs: () => ton(150, 70, 0.08, 0.2), svisch: () => brus(0.15, 0.3, 1200),
+  smack: () => { brus(0.15, 0.8, 500); ton(170, 45, 0.18, 0.35, "sawtooth"); }, klick: () => ton(500, 600, 0.05, 0.08, "square"),
+  coin: () => { ton(990, 990, 0.07, 0.1, "square"); ton(1320, 1320, 0.14, 0.1, "square", 0.07); }, kop: () => [440, 660, 880].forEach((f, i) => ton(f, f, 0.12, 0.12, "square", i * 0.07)),
+  nej: () => ton(200, 130, 0.2, 0.15, "square"), halk: () => ton(900, 200, 0.4, 0.15, "sine"), katapult: () => ton(200, 1100, 0.45, 0.2, "triangle"),
+  laser: () => ton(1400, 300, 0.2, 0.15, "sawtooth"), blixt: () => { brus(0.25, 0.8, 2500); ton(1200, 90, 0.2, 0.2, "sawtooth"); }, dor: () => ton(500, 60, 0.7, 0.3, "sawtooth"),
+  eld: () => brus(0.12, 0.25, 500), vatten: () => brus(0.1, 0.15, 1800), gift: () => ton(180, 420, 0.2, 0.15), pistol: () => brus(0.1, 0.6, 1400),
+  vissla: () => ton(2100, 2200, 0.35, 0.08, "square"), mal: () => { brus(1.6, 0.8, 900); [523, 659, 784].forEach((f, i) => ton(f, f, 0.25, 0.15, "square", i * 0.12)); },
+  seger: () => [523, 523, 659, 784, 659, 1047].forEach((f, i) => ton(f, f, 0.3, 0.15, "square", i * 0.15)),
+};
+function ljud(n) { if (!ac || !ljudPa || ac.currentTime - (senast[n] ?? -1) < 0.07) return; senast[n] = ac.currentTime; LJUD[n](); }
+
+// ---------- Rita ----------
+function ruta(x, y, b, h, r, f) { c.fillStyle = f; c.beginPath(); c.roundRect(x, y, b, h, r); c.fill(); }
+function rund(x, y, r, f) { c.fillStyle = f; c.beginPath(); c.arc(x, y, Math.max(0, r), 0, 7); c.fill(); }
+function oval(x, y, a, b, f) { c.fillStyle = f; c.beginPath(); c.ellipse(x, y, a, b, 0, 0, 7); c.fill(); }
+function linje(x1, y1, x2, y2, b, f) { c.strokeStyle = f; c.lineWidth = b; c.lineCap = "round"; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); }
+function text(t, x, y, st, f = "#fff", j = "center", kant = true) {
+  c.font = `900 ${st}px ${FONT}`; c.textAlign = j; c.textBaseline = "middle";
+  if (kant) { c.lineWidth = st * 0.22; c.lineJoin = "round"; c.strokeStyle = "#14213d"; c.strokeText(t, x, y); }
+  c.fillStyle = f; c.fillText(t, x, y);
+}
+function emoji(t, x, y, st) { c.font = `${st}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillStyle = "#fff"; c.fillText(t, x, y); }
+
+function ritaPlan() {
+  c.fillStyle = "#14213d"; c.fillRect(-20, -20, B + 40, H + 40);
+  ruta(V - 12, T - 12, HO - V + 24, N - T + 24, 14, "#8d5a3a");
+  for (let i = 0; i < 12; i++) { c.fillStyle = i % 2 ? "#4fa63f" : "#5cb84a"; c.fillRect(V + i * 100, T, 100, N - T); }
+  c.strokeStyle = "#ffffffb0"; c.lineWidth = 4;
+  c.strokeRect(V + 3, T + 3, HO - V - 6, N - T - 6);
+  c.beginPath(); c.moveTo(MX, T); c.lineTo(MX, N); c.stroke(); c.beginPath(); c.arc(MX, MY, 70, 0, 7); c.stroke();
+  for (const l of [0, 1]) {
+    c.strokeRect(l ? HO - 110 : V, MY - 110, 110, 220);
+    const x = l ? HO : 4; ruta(x, MY - MAL, 36, MAL * 2, 0, LAG[l].mork);
+    c.strokeStyle = "#ffffff70"; c.lineWidth = 1.5; c.beginPath();
+    for (let y = -MAL; y <= MAL; y += 12) { c.moveTo(x, MY + y); c.lineTo(x + 36, MY + y); }
+    for (let q = 0; q <= 36; q += 12) { c.moveTo(x + q, MY - MAL); c.lineTo(x + q, MY + MAL); }
+    c.stroke(); c.strokeStyle = "#ffffffb0"; c.lineWidth = 4;
+    rund(l ? HO : V, MY - MAL, 8, "#fff"); rund(l ? HO : V, MY + MAL, 8, "#fff");
+  }
+  for (const h of BANA.hal) { oval(h.x, h.y, h.r + 5, h.r + 5, "#6b4226"); rund(h.x, h.y, h.r, "#0b0b12"); c.strokeStyle = "#2f1d10"; c.lineWidth = 5; c.beginPath(); c.arc(h.x, h.y, h.r - 3, 3.5, 6); c.stroke(); }
+}
+function ritaVagg(v, f = "#a8553a", kant = "#6e3322") {
+  ruta(v.x, v.y - 8, v.b, v.h + 14, 4, kant); ruta(v.x, v.y - 10, v.b, v.h, 4, f);
+  c.strokeStyle = kant; c.lineWidth = 2; c.beginPath();
+  for (let y = v.y + 2, i = 0; y < v.y + v.h - 10; y += 12, i++) { c.moveTo(v.x, y); c.lineTo(v.x + v.b, y); for (let x = v.x + (i % 2 ? 8 : 16); x < v.x + v.b; x += 18) { c.moveTo(x, y); c.lineTo(x, y + 12); } }
+  c.stroke();
+}
+function ritaLaser(l, i) {
+  const on = laserLage(i), f = l.svart ? "#050505" : "#ff1f3d";
+  if (on === 2) { linje(l.x1, l.y1, l.x2, l.y2, 13 + Math.sin(tid * 30) * 2, l.svart ? "#ffffff90" : "#ff1f3d55"); linje(l.x1, l.y1, l.x2, l.y2, 6, f); if (!l.svart) linje(l.x1, l.y1, l.x2, l.y2, 2, "#ffd6dc"); }
+  else if (on === 1 && Math.sin(tid * 35) > 0) linje(l.x1, l.y1, l.x2, l.y2, 2, f);
+  for (const [x, y] of [[l.x1, l.y1], [l.x2, l.y2]]) { rund(x, y, 9, "#3d4657"); rund(x, y, 5, f); }
+}
+function ritaKatapult(k) {
+  oval(k.x, k.y + 6, 27, 14, "#00000040"); ruta(k.x - 25, k.y - 6, 50, 15, 5, "#7a4a24"); rund(k.x - 17, k.y + 10, 7, "#3b2412"); rund(k.x + 17, k.y + 10, 7, "#3b2412");
+  const r = k.x < MX ? 1 : -1, v = k.anim > 0 ? 1 : k.vila > 0 ? 0.6 : 0;
+  linje(k.x + r * 14, k.y - 4, k.x - r * (20 - v * 26), k.y - 10 - v * 24, 7, "#b57a3f"); oval(k.x - r * (20 - v * 26), k.y - 13 - v * 24, 12, 7, "#5a3417");
+  if (k.vila <= 0) text(r > 0 ? "»" : "«", k.x, k.y - 34 + Math.sin(tid * 6) * 3, 24, "#ffe066");
+}
+function ritaTorn(b) {
+  const f = LAG[b.lag].farg;
+  if (b.typ === "mur") ritaVagg({ x: b.x - 13, y: b.y - 32, b: 26, h: 64 }, b.lag ? "#6f9bd8" : "#d88a8a", LAG[b.lag].mork);
+  else {
+    const t = TORN[b.typ], x = b.x + (b.traff > 0 ? Math.sin(tid * 80) * 3 : 0);
+    c.strokeStyle = t.farg + "50"; c.lineWidth = 2; c.setLineDash([6, 10]); c.beginPath(); c.arc(b.x, b.y, t.rackvidd, 0, 7); c.stroke(); c.setLineDash([]);
+    oval(x, b.y + 12, 28, 15, "#00000045"); rund(x, b.y, TR, f); ruta(x - 18, b.y - 38, 36, 48, 6, t.farg); ruta(x + 6, b.y - 38, 12, 48, 6, "#00000030");
+    for (let i = 0; i < 3; i++) ruta(x - 23 + i * 17, b.y - 50, 12, 13, 2, t.farg); ruta(x - 23, b.y - 42, 46, 9, 2, t.farg);
+    emoji(t.tecken, x, b.y - 14, 22);
+  }
+  for (let i = 0; i < REGLER.tornetsLiv; i++) rund(b.x + (i - 1) * 11, b.y + (b.typ === "mur" ? 38 : 26), 4, i < b.liv ? "#fff" : "#00000060");
+}
+function ritaGubbe(t, l, x, y, st, o = {}) {      // t = sort, st = storlek
+  const { steg = 0, hx = 1, spark = 0, fart = 0 } = o, b = t.smal ? 6 : 12, sida = hx < -0.1 ? -1 : 1;
+  c.save(); c.translate(x, y); c.scale(st * sida, st);
+  const g = fart > 20 ? Math.sin(steg) * 6 : 0;
+  linje(-b * 0.5, 0, -b * 0.5 - g, 11, t.smal ? 3 : 6, t.hud); linje(b * 0.5, 0, b * 0.5 + g + (spark > 0 ? 12 : 0), spark > 0 ? 5 : 11, t.smal ? 3 : 6, t.hud);
+  oval(-b * 0.5 - g + 1, 13, 6, 3.5, "#1c1c1c"); oval(b * 0.5 + g + (spark > 0 ? 14 : 1), spark > 0 ? 6 : 13, 6, 3.5, "#1c1c1c");
+  ruta(-b, -18, b * 2, 21, 6, LAG[l].farg); ruta(-b, -1, b * 2, 6, 3, "#fff");
+  if (!t.smal) { c.save(); c.scale(sida, 1); text(t.nr, 0, -8, 11, "#fff", "center", false); c.restore(); }
+  linje(-b, -13, -b - 4, -3 + g * 0.5, t.smal ? 3 : 5, t.hud); linje(b, -13, b + 4, -3 - g * 0.5, t.smal ? 3 : 5, t.hud);
+  const r = t.smal ? 10 : 14; rund(0, -29, r, t.har); 
+  c.fillStyle = t.hud; c.beginPath(); c.ellipse(2, -26, r - 2, r - 3.5, 0, 0, 7); c.fill();
+  if (t.skagg) { c.fillStyle = t.har; c.beginPath(); c.arc(3, -24, r - 4, 0.15, Math.PI - 0.15); c.fill(); }
+  if (o.yr) { text("×", 0, -28, 11, "#1c1c1c", "center", false); text("×", 8, -28, 11, "#1c1c1c", "center", false); }
+  else for (const q of [1, 8]) { rund(q, -28, 3, "#fff"); rund(q + 1, -28, 1.7, "#1c1c1c"); }
+  c.strokeStyle = t.skagg ? "#fff" : "#1c1c1c"; c.lineWidth = 1.6; c.beginPath(); c.arc(4.5, -22, 3, 0.2, Math.PI - 0.2); c.stroke();
+  c.restore();
+}
+function ritaSpelare(s) {
+  const z = s.z || 0, styr = lag[s.lag].styr === s;
+  oval(s.x, s.y + 13, 17, 8, "#00000045");
+  if (styr) { c.strokeStyle = "#ffe066"; c.lineWidth = 3.5; c.beginPath(); c.ellipse(s.x, s.y + 12, 22, 12, 0, 0, 7); c.stroke();
+    if (!s.flyg) { const a = Math.atan2(s.hy, s.hx); c.save(); c.translate(s.x + s.hx * 32, s.y + 10 + s.hy * 26); c.rotate(a); c.fillStyle = "#ffe066"; c.beginPath(); c.moveTo(8, 0); c.lineTo(-3, -7); c.lineTo(-3, 7); c.fill(); c.restore(); } }
+  c.save(); c.translate(s.x, s.y - z);
+  if (s.halk > 0 || s.flyg) { c.translate(0, -10); c.rotate(tid * (s.flyg ? 12 : 16)); c.translate(0, 10); }
+  ritaGubbe(s.typ, s.lag, 0, 0, 1, { steg: s.steg, hx: s.hx, spark: s.spark, fart: Math.hypot(s.vx, s.vy), yr: s.stum > 0 || s.halk > 0 }); c.restore();
+  if (s.gift > 0) rund(s.x + Math.sin(tid * 7) * 9, s.y - 34 - z - (tid * 20 % 12), 4, "#a64ce0");
+  ruta(s.x - 22, s.y - 58 - z, 44, 7, 3, "#14213d"); ruta(s.x - 21, s.y - 57 - z, Math.max(1, 42 * s.liv / REGLER.liv), 5, 2, s.liv > 50 ? "#7ae582" : s.liv > 25 ? "#ffb703" : "#ff4d5a");
+  text(s.namn, s.x, s.y - 67 - z, 13, styr ? "#ffe066" : "#fff");
+}
+function ritaBoll() {
+  const z = boll.z || 0; oval(boll.x, boll.y + 8, 11, 6, "#00000045");
+  c.save(); c.translate(boll.x, boll.y - z); c.scale(1 + z / 300, 1 + z / 300); c.rotate(boll.snurr); rund(0, 0, BR + 1.5, "#1c1c1c"); rund(0, 0, BR, "#fff"); rund(0, 0, 4, "#1c1c1c");
+  for (let i = 0; i < 5; i++) { const v = i * 1.257; rund(Math.cos(v) * 9.5, Math.sin(v) * 9.5, 2.4, "#1c1c1c"); } c.restore();
+}
+function ritaSkott(k) {
+  if (k.typ === "eld") rund(k.x, k.y - 8, 6 + (1 - k.liv * 2) * 5, ["#ff4d00", "#ff9f1c", "#ffe066"][Math.floor(k.x + k.y) % 3 | 0] || "#ff9f1c");
+  if (k.typ === "vatten") { rund(k.x, k.y - 8, 6, "#4cc9f0"); rund(k.x - 1, k.y - 10, 2.5, "#fff"); }
+  if (k.typ === "gift") { rund(k.x, k.y - 8, 10, "#8e44ad"); rund(k.x - 3, k.y - 11, 3, "#d291ff"); }
+  if (k.typ === "pistol") linje(k.x, k.y - 8, k.x - k.vx * 0.02, k.y - 8 - k.vy * 0.02, 5, "#ffe066");
+}
+function ritaCoin(x, y, r, v = 0) { const b = Math.max(0.2, Math.abs(Math.cos(v))); oval(x, y, r * b + 1.5, r + 1.5, "#a86a00"); oval(x, y, r * b, r, "#ffd23f"); oval(x, y, r * b * 0.6, r * 0.6, "#f4a900"); }
+
+function ritaEffekt(e) {
+  const q = e.liv / e.max; c.globalAlpha = Math.min(1, q * 2);
+  if (e.sort === "damm") rund(e.x, e.y, e.r, e.farg);
+  if (e.sort === "rop") text(e.t, e.x, e.y, 18, e.farg);
+  if (e.sort === "spoke") emoji("👻", e.x + Math.sin(tid * 5) * 6, e.y - 10, 38);
+  if (e.sort === "faller") { c.save(); c.translate(e.x, e.y); c.rotate((1 - q) * 9); ritaGubbe(e.s.typ, e.s.lag, 0, 8, Math.max(0.01, q * 0.9)); c.restore(); }
+  if (e.sort === "blixt") { for (const [b, f] of [[9, "#fff59d80"], [3.5, "#fff"]]) { c.strokeStyle = f; c.lineWidth = b; c.beginPath(); c.moveTo(e.x, e.y); for (let i = 1; i < 7; i++) c.lineTo(e.x + (e.x2 - e.x) * i / 7 + slump(-9, 9), e.y + (e.y2 - e.y) * i / 7 + slump(-9, 9)); c.lineTo(e.x2, e.y2); c.stroke(); } }
+  c.globalAlpha = 1;
+}
+function ritaFlagga(f, x, y) { c.save(); for (let i = 0; i < 3; i++) { c.fillStyle = f[i + 1]; if (f[0] === "-") c.fillRect(x, y + i * 5, 23, 5); else c.fillRect(x + i * 7.7, y, 8, 15); } c.restore(); }
+
+function ritaPanel(l) {
+  const L = lag[l], x = l ? 650 : 20, v = AFFAR[L.val], t = SPELARE[v.id], b = 610;
+  // Överst: lag, coins och poäng
+  text(LAG[l].namn, l ? B - 20 : 20, 24, 24, "#fff", l ? "right" : "left");
+  text(iLaget(l).length + " spelare kvar", l ? B - 20 : 20, 51, 15, "#cfd8e8", l ? "right" : "left", false);
+  ritaCoin(l ? 870 : 380, 36, 16); text(L.coins, l ? 896 : 406, 37, 30, "#ffe066", "left");
+  ruta(l ? 645 : 535, 6, 100, 58, 12, LAG[l].farg); text(L.poang, l ? 695 : 585, 37, 42, "#fff", "center", false);
+  // Nederst: affären
+  const pil = l ? ["U", "I", "O", "P"] : ["1", "2", "3", "4"], rad = `${vara(L.val, l)}${t?.land ? " från " + t.land : ""}: ${v.om}`;
+  let tx = x + 4; if (t?.flagga) { ritaFlagga(t.flagga, x + 2, 619); tx = x + 32; }
+  text(rad, tx, 627, 15, "#fff", "left", false);
+  text(`${pil[0]} ${pil[1]} bläddra   ${pil[2]} köp   ${pil[3]} byt`, x + b, 627, 13, "#ffe066", "right", false);
+  AFFAR.forEach((a, i) => {
+    const w = b / AFFAR.length, X = x + i * w, vald = i === L.val, rad = L.coins >= a.pris;
+    ruta(X + 1, 643, w - 3, 70, 9, vald ? "#ffe066" : LAG[l].mork); ruta(X + 4, 646, w - 9, 64, 6, vald ? LAG[l].farg : "#22335a");
+    c.globalAlpha = rad ? 1 : 0.4; const cx = X + w / 2 - 0.5;
+    if (a.sort === "spelare") ritaGubbe(SPELARE[a.id], l, cx, 679, 0.72);
+    else if (a.sort === "torn") { ruta(cx - 13, 657, 26, 32, 4, TORN[a.id].farg); for (let k = 0; k < 3; k++) ruta(cx - 15 + k * 11, 651, 8, 9, 1, TORN[a.id].farg); emoji(TORN[a.id].tecken, cx, 675, 17); }
+    else if (a.sort === "mur") ritaVagg({ x: cx - 14, y: 664, b: 28, h: 24 }); else emoji(a.sort === "banan" ? "🍌" : "❤️", cx, 670, 25);
+    text(a.pris, cx, 701, 15, rad ? "#ffe066" : "#fff", "center", false); c.globalAlpha = 1;
+  });
+}
+function rita() {
+  c.setTransform(skala, 0, 0, skala, 0, 0); c.save();
+  if (skak > 0 && !paus) c.translate(slump(-0.5, 0.5) * skak, slump(-0.5, 0.5) * skak);
+  ritaPlan();
+  BANA.lasrar.forEach(ritaLaser); katapulter.forEach(ritaKatapult);
+  for (const b of bananer) { if (b.lag >= 0) { c.strokeStyle = LAG[b.lag].farg; c.lineWidth = 3; c.beginPath(); c.arc(b.x, b.y, 15, 0, 7); c.stroke(); } emoji("🍌", b.x, b.y, 24); }
+  for (const m of coins) { oval(m.x, m.y + 12, 8, 3, "#00000040"); ritaCoin(m.x, m.y + Math.sin(tid * 4 + m.x) * 2, 10, tid * 3 + m.x); }
+  // Det som är längst ner på planen ritas sist, så att det hamnar framför
+  const saker = [...BANA.vaggar.map(v => [v.y + v.h, () => ritaVagg(v)]), ...byggen.map(b => [b.y + (b.typ === "mur" ? 32 : 10), () => ritaTorn(b)]), ...alla.filter(s => !s.flyg).map(s => [s.y, () => ritaSpelare(s)])];
+  if (!boll.flyg) saker.push([boll.y - 4, ritaBoll]);
+  saker.sort((a, b) => a[0] - b[0]).forEach(s => s[1]());
+  skott.forEach(ritaSkott); alla.filter(s => s.flyg).forEach(ritaSpelare); if (boll.flyg) ritaBoll();
+  ritaPanel(0); ritaPanel(1); effekter.forEach(ritaEffekt); c.restore();
+  if (lage === "redo") text(lageTid < 0.9 ? "REDO?" : "KÖR!", MX, 240, 90, "#ffe066");
+  if (lage === "mal") { text("MÅÅÅL!", MX, 270, 130 + Math.sin(lageTid * 12) * 8, "#ffe066"); text(LAG[senasteMal].namn + " får " + REGLER.coinsForMal + " coins", MX, 370, 32); }
+  if (lage === "slut" || paus) {
+    c.fillStyle = "#14213dc0"; c.fillRect(0, 0, B, H);
+    if (paus) { text("PAUS", MX, 300, 110, "#ffe066"); text("Mellanslag eller Enter: fortsätt spela", MX, 400, 30); text("N: tillbaka till menyn", MX, 450, 30); }
+    else { text(vinnare < 0 ? "OAVGJORT!" : LAG[vinnare].namn + " vinner!", MX, 250, 84, "#ffe066"); text(orsak, MX, 340, 34); text("Mål: " + lag[0].poang + " – " + lag[1].poang, MX, 410, 44); text("Mellanslag eller Enter: spela igen", MX, 500, 30); text("N: tillbaka till menyn", MX, 550, 30); }
+  }
+}
+
+// ---------- Spelklockan ----------
+const STEG = 1 / 120; let forra = performance.now(), sparat = 0;
+function varv(nu) {
+  sparat += klamp((nu - forra) / 1000, 0, 0.1); forra = nu;
+  while (sparat >= STEG) { if (!paus) uppdatera(STEG); sparat -= STEG; }
+  rita(); requestAnimationFrame(varv);
+}
+requestAnimationFrame(varv);
+</script>
+</body>
+</html>

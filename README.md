@@ -1,0 +1,34 @@
+# Football Fight ⚽
+
+Ett spel för två spelare på samma tangentbord. Slå ut hela motståndarlaget så vinner du!
+
+Gör mål för att få coins, och köp vakttorn och nya spelare för dem. Akta dig för hål, lasrar och bananskal.
+
+## Starta spelet
+
+Ladda ner `index.html` och dubbelklicka på filen. Inget behöver installeras.
+
+## Tangenter
+
+| | Röda laget | Blåa laget |
+|---|---|---|
+| Spring | W A S D | piltangenterna |
+| Skjut bollen eller knuffa | Mellanslag | Enter |
+| Bläddra i affären | 1 och 2 | U och I |
+| Köp | 3 | O |
+| Byt spelare | 4 | P |
+
+Esc pausar och M stänger av ljudet.
+
+## Bra att veta
+
+- Alla lag börjar med en spelare. Datorn styr de spelare du köper, men du kan byta till dem.
+- Torn, murar och bananskal hamnar framför din spelare, på din egen planhalva.
+- Tre hårda skott eller knuffar förstör ett torn eller en mur.
+- Svart laser och hål dödar direkt. Röd laser tar 10 liv av 100.
+- Snabba bollar flyger över hålen. Långsamma ramlar i.
+- Katapulten kastar dig, eller bollen, till andra sidan.
+
+## Hitta på mer
+
+Öppna `index.html` i en textredigerare. Under **ÄNDRA HÄR!** står alla regler, spelare, priser, torn, tangenter och banans delar.
