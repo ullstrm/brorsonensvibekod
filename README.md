@@ -38,7 +38,7 @@ Varje lag har en målvakt som åker fram och tillbaka. Den är gratis, kan inte 
 - Den som driver bollen springer långsammare och långsammare. Skjut eller släpp bollen för att vila.
 - När någon i laget driver bollen springer hälften av medspelarna fram och gör sig fria. Vänd dig mot en av dem och skjut, så blir det en passning.
 - Torn har ammo. Mätaren ovanför visar hur mycket som är kvar. När den är slut försvinner tornet.
-- Har du inte varit på motståndarens planhalva på 10 sekunder får du en bomb på din egen sida. Spring på den för att ta den, vänd dig mot ett torn och sparka. Bomben flyger över murar och förstör tornet direkt.
+- Har du inte varit på motståndarens planhalva på 10 sekunder får du en bomb på din egen sida. Sparka den som bollen. En hård träff gör 1 skada på ett torn, och smällen gör 2 till. Torn tål 3. Bomben sprängs efter en slumpad tid och skadar alla som är nära, även dig.
 - Tre hårda skott eller knuffar förstör ett torn eller en mur.
 - Svart laser och hål dödar direkt. Röd laser tar 10 liv av 100.
 - Snabba bollar flyger över hålen. Långsamma ramlar i.

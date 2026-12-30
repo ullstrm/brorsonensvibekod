@@ -79,9 +79,12 @@ const REGLER = {
   malvaktSekunder: 2.6,      // så lång tid tar det för målvakten att åka fram och tillbaka
   malvaktStorlek: 20,
   bombSekunder: 10,          // har man inte varit på motståndarens planhalva på så här länge får man en bomb
-  bombRackvidd: 650,         // så långt kan man sparka en bomb
+  bombSikte: 650,            // så långt bort får man hjälp att sikta på torn
   bombStorlek: 75,           // så stor är smällen
-  bombSkada: 25,             // så mycket liv tappar motståndare som står nära
+  bombSkada: 25,             // så mycket liv tappar alla som står nära, även du själv
+  bombSkadaTorn: 2,          // ett torn tål 3
+  bombStubinKortast: 5,      // bomben sprängs av sig själv efter en slumpad tid,
+  bombStubinLangst: 11,      // någonstans mellan de här sekunderna
   mestByggenPerLag: 8,
   tornetsLiv: 3,             // så många bollträffar tål ett torn
 };
@@ -183,21 +186,21 @@ addEventListener("resize", anpassa); anpassa();
 
 // lage: "meny", "redo", "spel", "mal", "handel", "slut"
 let lage = "meny", lageTid = 0, tid = 0, paus = false, ljudLage = 0, demo = false;
-let lag, alla, boll, coins, bananer, byggen, skott, effekter, katapulter, coinTid, bananTid, period, periodTid, bomber, bombFlyg, bombTid, skak = 0, senasteMal = 0, vinnare = -1, orsak = "";
+let lag, alla, boll, coins, bananer, byggen, skott, effekter, katapulter, coinTid, bananTid, period, periodTid, bomber, bombTid, skak = 0, senasteMal = 0, vinnare = -1, orsak = "";
 const nere = new Set();
 const namn = [["Röding", "Tomaten"], ["Blåbär", "Smurfen"]];
 
 function nySpelare(l, id) {
   const typ = SPELARE[id], i = alla.filter(s => s.lag === l).length;
   const s = { lag: l, id, typ, namn: id === "egen" ? namn[l][0] : id === "extra" ? namn[l][1] : typ.namn, vx: 0, vy: 0, liv: REGLER.liv,
-    halk: 0, stum: 0, gift: 0, flyg: null, vila: 0, spark: 0, laser: 0, steg: 0, tank: 0, mal: null, vag: null, sikta: 0, bomb: false, fri: null, ropat: 0, driv: 0, harBoll: false, redo: 0, kvar: id === "egen" ? Infinity : REGLER.koptSpelarePerioder };
+    halk: 0, stum: 0, gift: 0, flyg: null, vila: 0, spark: 0, laser: 0, steg: 0, tank: 0, mal: null, vag: null, sikta: 0, fri: null, ropat: 0, driv: 0, harBoll: false, redo: 0, kvar: id === "egen" ? Infinity : REGLER.koptSpelarePerioder };
   hem(s, i); alla.push(s); return s;
 }
 function hem(s, i) {
   s.x = s.lag ? B - 150 - (i % 2) * 50 : 150 + (i % 2) * 50; s.y = MY + [0, -70, 70, -35, 35][i % 5];
   s.vx = s.vy = 0; s.hx = s.lag ? -1 : 1; s.hy = 0; s.flyg = null; s.halk = s.stum = 0; s.mal = s.vag = null;
 }
-function stadaBomber() { bomber = []; bombFlyg = []; bombTid = [0, 0]; for (const s of alla) s.bomb = false; }
+function stadaBomber() { bomber = []; bombTid = [0, 0]; }
 function nyBoll() { boll = { x: MX, y: MY, vx: 0, vy: 0, snurr: 0, flyg: null, agare: -1, fri: 0, orord: 0, forare: null, forarTid: -9, passTill: null }; }
 function bytLage(l) { lage = l; lageTid = 0; }
 function nyMatch() {
@@ -412,10 +415,11 @@ function dor(s, varfor, hal) {
 function skjut(s, mot) {
   if (s.vila > 0 || s.halk > 0 || s.stum > 0 || s.flyg) return;
   s.vila = 0.35; s.spark = 0.18;
-  if (s.bomb && lag[s.lag].styr === s && !mot) return sparkaBomb(s);
   let hx = s.hx, hy = s.hy;
   const klant = mot ? klantig(s) : 0;
   const fot = { x: s.x + hx * 16, y: s.y + hy * 16 };
+  const bomb = !mot && lag[s.lag].styr === s && bombVidFoten(s);
+  if (bomb && (boll.flyg || avst(fot, bomb) < avst(fot, boll))) return sparkaBomb(s, bomb);
   if (!boll.flyg && avst(fot, boll) < 40) {
     const g = { x: s.lag ? V : HO, y: MY + slump(-45, 45) }, d = avst(g, boll) || 1, gx = (g.x - boll.x) / d, gy = (g.y - boll.y) / d;
     // Lite hjälp att sikta: på målet, eller på en medspelare om man siktar mer åt det hållet
@@ -446,41 +450,70 @@ function skjut(s, mot) {
   ljud(traff ? "smack" : "svisch");
 }
 // ---------- Bomber ----------
+// Bomben rullar och studsar som bollen, men den sprängs efter ett tag.
+const bombVidFoten = s => bomber.find(b => Math.hypot(b.x - s.x - s.hx * 16, b.y - s.y - s.hy * 16) < 40);
 // Vilket av motståndarens byggen siktar spelaren på?
-function bombMal(s) {
+function bombMal(s, bomb) {
   let bast = null, hogst = 0.82;
   for (const b of byggen) {
-    const d = avst(b, s) || 1, rakt = ((b.x - s.x) * s.hx + (b.y - s.y) * s.hy) / d;
-    if (b.lag !== s.lag && d <= REGLER.bombRackvidd && rakt > hogst) { hogst = rakt; bast = b; }
+    const d = avst(b, bomb) || 1, rakt = ((b.x - bomb.x) * s.hx + (b.y - bomb.y) * s.hy) / d;
+    if (b.lag !== s.lag && d <= REGLER.bombSikte && rakt > hogst) { hogst = rakt; bast = b; }
   }
   return bast;
 }
-function sparkaBomb(s) {
-  const m = bombMal(s) || { x: klamp(s.x + s.hx * 350, V + 10, HO - 10), y: klamp(s.y + s.hy * 350, T + 10, N - 10) }, d = Math.hypot(m.x - s.x, m.y - s.y);
-  s.bomb = false; ljud("spark"); ljud("katapult");
-  bombFlyg.push({ lag: s.lag, x0: s.x, y0: s.y, x: s.x, y: s.y, z: 0, x1: m.x, y1: m.y, t: 0, T: Math.max(0.35, d / 520) });
+function sparkaBomb(s, b) {
+  const m = bombMal(s, b), d = m && avst(m, b), k = REGLER.skottkraft * s.typ.bra;
+  b.vx = (m ? (m.x - b.x) / d : s.hx) * k; b.vy = (m ? (m.y - b.y) / d : s.hy) * k; b.lag = s.lag; b.fri = 0.3;
+  damm(b.x, b.y, 6, ["#fff"]); ljud("spark");
 }
 function small(b) {
   const R = REGLER.bombStorlek; skak = 16; ljud("small");
-  effekter.push({ sort: "small", x: b.x1, y: b.y1, liv: 0.45, max: 0.45 }); damm(b.x1, b.y1, 30, ["#ff9f1c", "#ffe066", "#ff4d00", "#555"]);
-  for (const q of byggen.filter(q => q.lag !== b.lag && Math.hypot(q.x - b.x1, q.y - b.y1) < R)) { byggen.splice(byggen.indexOf(q), 1); rop(q.x, q.y - 40, "KRASCH!", "#ffe066"); }
+  effekter.push({ sort: "small", x: b.x, y: b.y, liv: 0.45, max: 0.45 }); damm(b.x, b.y, 30, ["#ff9f1c", "#ffe066", "#ff4d00", "#555"]);
+  // Smällen bryr sig inte om lag: den tar allt som är nära
+  for (const q of byggen.filter(q => avst(q, b) < R)) {
+    q.liv -= REGLER.bombSkadaTorn; q.traff = 0.3;
+    if (q.liv <= 0) { byggen.splice(byggen.indexOf(q), 1); rop(q.x, q.y - 40, "KRASCH!", "#ffe066"); } else rop(q.x, q.y - 60, "-" + REGLER.bombSkadaTorn, "#ffe066");
+  }
   for (const a of [...alla]) {
-    const d = Math.hypot(a.x - b.x1, a.y - b.y1); if (a.lag === b.lag || a.flyg || d > R) continue;
-    a.vx = (a.x - b.x1) / (d || 1) * 400; a.vy = (a.y - b.y1) / (d || 1) * 400; a.stum = Math.max(a.stum, 0.4); skada(a, REGLER.bombSkada);
+    const d = avst(a, b); if (a.flyg || d > R) continue;
+    a.vx = (a.x - b.x) / (d || 1) * 400; a.vy = (a.y - b.y) / (d || 1) * 400; a.stum = Math.max(a.stum, 0.4); skada(a, REGLER.bombSkada);
   }
 }
+// En ledig plats nära spelaren, på den egna planhalvan
+function bombPlats(s, l) {
+  for (let i = 0; i < 80; i++) { const p = ledigPlats(l ? MX + 30 : V + 60, l ? HO - 60 : MX - 30), d = avst(p, s); if (d > 95 && d < 230) return p; }
+  return l ? ledigPlats(900, 1090) : ledigPlats(190, 380);
+}
+function rullaBomb(b, dt) {
+  b.fri = Math.max(0, b.fri - dt);
+  const broms = Math.exp(-0.9 * dt); b.vx *= broms; b.vy *= broms; b.x += b.vx * dt; b.y += b.vy * dt;
+  const fart = Math.hypot(b.vx, b.vy); b.snurr += fart * dt * 0.03;
+  const studsa = (n, k) => { if (!n) return false; const f = b.vx * n[0] + b.vy * n[1]; if (f < 0) { b.vx -= (1 + k) * f * n[0]; b.vy -= (1 + k) * f * n[1]; if (f < -120) ljud("studs"); } return true; };
+  if (b.fri <= 0) for (const a of alla) if (!a.flyg) { const n = utUrRund(b, BR, a, SR - 3); if (n) { studsa(n, 0.4); const f = (b.vx - a.vx) * n[0] + (b.vy - a.vy) * n[1]; if (f < 0) { b.vx -= f * n[0]; b.vy -= f * n[1]; } } }
+  for (const l of [0, 1]) { const m = malvakt(l); studsa(utUrRund(b, BR, m, m.r), 0.9); }
+  // Mot torn och köpta murar studsar bomben nästan inte, så att den ligger kvar nära när den sprängs
+  for (const v of vaggar()) if (studsa(utUrVagg(b, BR, v), v.bygge ? 0.03 : 0.7) && v.bygge && fart > 150 && b.lag !== v.bygge.lag) slaBygge(v.bygge);
+  for (const t of [...byggen]) if (t.typ !== "mur" && studsa(utUrRund(b, BR, t, TR), 0.03) && fart > 150 && b.lag !== t.lag) slaBygge(t);
+  if (b.y < T + BR) { b.y = T + BR; studsa([0, 1], 0.7); } if (b.y > N - BR) { b.y = N - BR; studsa([0, -1], 0.7); }
+  if (b.x < V + BR) { b.x = V + BR; studsa([1, 0], 0.7); } if (b.x > HO - BR) { b.x = HO - BR; studsa([-1, 0], 0.7); }
+  for (const h of BANA.hal) if (avst(h, b) < h.r - 6 && fart < 450) { b.bort = true; rop(h.x, h.y - 40, "Plums!", "#fff"); ljud("halk"); return; }
+  // Stubinen brinner, och det tickar på slutet
+  const fore = Math.ceil(b.stubin * 3); b.stubin -= dt;
+  if (b.stubin < 2 && Math.ceil(b.stubin * 3) < fore) ljud("klick");
+  if (b.stubin <= 0) { b.bort = true; small(b); }
+}
 function uppdateraBomber(dt) {
+  for (const b of bomber) rullaBomb(b, dt);
+  bomber = bomber.filter(b => !b.bort);
   for (const l of [0, 1]) {
     const s = lag[l].styr; if (!s) continue;
-    // Tiden räknas bara när man är på sin egen planhalva och inte redan har en bomb
+    // Tiden räknas bara när man är på sin egen planhalva och ens förra bomb är borta
     if (l ? s.x < MX : s.x > MX) bombTid[l] = 0;
-    else if (!bomber.some(b => b.lag === l) && !iLaget(l).some(a => a.bomb)) bombTid[l] += dt;
-    if (bombTid[l] >= REGLER.bombSekunder) { bombTid[l] = 0; rop(l ? 990 : 290, 130, "En bomb!", "#ffe066"); bomber.push({ ...(l ? ledigPlats(900, 1090) : ledigPlats(190, 380)), lag: l }); }
+    else if (!bomber.some(b => b.hem === l)) bombTid[l] += dt;
+    if (bombTid[l] < REGLER.bombSekunder) continue;
+    bombTid[l] = 0; const p = bombPlats(s, l); rop(p.x, p.y - 40, "En bomb!", "#ffe066"); ljud("coin");
+    bomber.push({ ...p, vx: 0, vy: 0, snurr: 0, fri: 0, lag: l, hem: l, stubin: slump(REGLER.bombStubinKortast, REGLER.bombStubinLangst) });
   }
-  for (const b of bomber) { const s = lag[b.lag].styr; if (s && !s.bomb && !s.flyg && avst(s, b) < 30) { s.bomb = true; b.bort = true; rop(s.x, s.y - 70, "Sparka den på ett torn!", "#ffe066"); ljud("coin"); } }
-  bomber = bomber.filter(b => !b.bort);
-  for (const b of bombFlyg) { b.t += dt; const q = Math.min(1, b.t / b.T); b.x = b.x0 + (b.x1 - b.x0) * q; b.y = b.y0 + (b.y1 - b.y0) * q; b.z = Math.sin(q * Math.PI) * 110; if (q >= 1) small(b); }
-  bombFlyg = bombFlyg.filter(b => b.t < b.T);
 }
 function slaBygge(b) {
   if (b.traff > 0) return;
@@ -933,6 +966,10 @@ function ritaGubbe(t, l, x, y, st, o = {}) {      // t = sort, st = storlek
   c.strokeStyle = t.skagg ? "#fff" : "#1c1c1c"; c.lineWidth = 1.6; c.beginPath(); c.arc(4.5, -22, 3, 0.2, Math.PI - 0.2); c.stroke();
   c.restore();
 }
+function ritaBomb(b) {            // blinkar rött när den snart sprängs
+  const { x, y } = b, snart = b.stubin < 2 && Math.sin(tid * 25) > 0;
+  if (snart) rund(x, y, 19, "#ff1f3d"); c.save(); c.translate(x, y); c.rotate(b.snurr); emoji("💣", 0, 0, snart ? 32 : 27); c.restore();
+}
 function ritaSpelare(s) {
   const z = s.z || 0, styr = lag[s.lag].styr === s;
   oval(s.x, s.y + 13, 17, 8, "#00000045");
@@ -943,11 +980,8 @@ function ritaSpelare(s) {
   ritaGubbe(s.typ, s.lag, 0, 0, 1, { steg: s.steg, hx: s.hx, spark: s.spark, fart: Math.hypot(s.vx, s.vy), yr: s.stum > 0 || s.halk > 0 }); c.restore();
   // Svettdroppar när man är trött
   if (s.driv > REGLER.drivaSekunder * 0.5) for (const q of [-1, 1]) { const f = (tid * 2 + q * 0.25 + 1) % 1; oval(s.x + q * (15 + f * 9), s.y - 38 - z + f * f * 16, 2.5, 4, "#9be7ff"); }
-  if (s.bomb) {
-    emoji("💣", s.x, s.y - 98 - z + Math.sin(tid * 6) * 2, 25);
-    const m = styr && lage === "spel" && bombMal(s);
-    if (m) { c.strokeStyle = "#fff"; c.lineWidth = 4; c.beginPath(); c.arc(m.x, m.y - 10, 38 + Math.sin(tid * 8) * 3, 0, 7); c.stroke(); for (const [q, w] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) linje(m.x + q * 30, m.y - 10 + w * 30, m.x + q * 48, m.y - 10 + w * 48, 4, "#fff"); }
-  }
+  const bomb = styr && lage === "spel" && bombVidFoten(s), m = bomb && bombMal(s, bomb);
+  if (m) { c.strokeStyle = "#fff"; c.lineWidth = 4; c.beginPath(); c.arc(m.x, m.y - 10, 38 + Math.sin(tid * 8) * 3, 0, 7); c.stroke(); for (const [q, w] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) linje(m.x + q * 30, m.y - 10 + w * 30, m.x + q * 48, m.y - 10 + w * 48, 4, "#fff"); }
   if (s.gift > 0) rund(s.x + Math.sin(tid * 7) * 9, s.y - 34 - z - (tid * 20 % 12), 4, "#a64ce0");
   ruta(s.x - 22, s.y - 58 - z, 44, 7, 3, "#14213d"); ruta(s.x - 21, s.y - 57 - z, Math.max(1, 42 * s.liv / REGLER.liv), 5, 2, s.liv > 50 ? "#7ae582" : s.liv > 25 ? "#ffb703" : "#ff4d5a");
   text(s.namn, s.x, s.y - 67 - z, 13, styr ? "#ffe066" : "#fff");
@@ -1041,14 +1075,13 @@ function rita() {
   BANA.lasrar.forEach(ritaLaser); katapulter.forEach(ritaKatapult);
   for (const b of bananer) { if (b.lag >= 0) { c.strokeStyle = LAG[b.lag].farg; c.lineWidth = 3; c.beginPath(); c.arc(b.x, b.y, 15, 0, 7); c.stroke(); } emoji("🍌", b.x, b.y, 24); }
   for (const m of coins) { oval(m.x, m.y + 12, 8, 3, "#00000040"); ritaCoin(m.x, m.y + Math.sin(tid * 4 + m.x) * 2, 10, tid * 3 + m.x); }
-  for (const b of bomber) { const k = 21 + Math.sin(tid * 5) * 2; rund(b.x, b.y, k, LAG[b.lag].farg + "90"); c.strokeStyle = "#fff"; c.lineWidth = 2.5; c.beginPath(); c.arc(b.x, b.y, k, 0, 7); c.stroke(); emoji("💣", b.x, b.y, 25); }
+  for (const b of bomber) { const k = 21 + Math.sin(tid * 5) * 2; rund(b.x, b.y, k, LAG[b.lag].farg + "90"); c.strokeStyle = "#fff"; c.lineWidth = 2.5; c.beginPath(); c.arc(b.x, b.y, k, 0, 7); c.stroke(); ritaBomb(b); }
   // Det som är längst ner på planen ritas sist, så att det hamnar framför
   const saker = [...BANA.vaggar.map(v => [v.y + v.h, () => ritaVagg(v)]), ...byggen.map(b => [b.y + (b.typ === "mur" ? 32 : 10), () => ritaTorn(b)]), ...alla.filter(s => !s.flyg).map(s => [s.y, () => ritaSpelare(s)])];
   for (const l of [0, 1]) saker.push([malvakt(l).y, () => ritaMalvakt(l)]);
   if (!boll.flyg) saker.push([boll.y - 4, ritaBoll]);
   saker.sort((a, b) => a[0] - b[0]).forEach(s => s[1]());
   skott.forEach(ritaSkott); alla.filter(s => s.flyg).forEach(ritaSpelare); if (boll.flyg) ritaBoll();
-  for (const b of bombFlyg) { oval(b.x, b.y + 6, 12, 6, "#00000050"); c.save(); c.translate(b.x, b.y - b.z - 10); c.rotate(b.t * 9); emoji("💣", 0, 0, 28); c.restore(); }
   ritaPanel(0); ritaPanel(1); ritaKlocka(); if (lage === "handel") ritaHandel(); effekter.forEach(ritaEffekt); c.restore();
   if (lage === "redo") text(lageTid < 0.9 ? "PERIOD " + period : "KÖR!", MX, 240, 90, "#ffe066");
   if (lage === "mal") { text("MÅÅÅL!", MX, 270, 130 + Math.sin(lageTid * 12) * 8, "#ffe066"); text(LAG[senasteMal].namn + " får " + malVarde() + " coins", MX, 370, 32); }
