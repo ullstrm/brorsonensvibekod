@@ -19,6 +19,7 @@ Det går också att ladda ner `index.html` och dubbelklicka på filen. Inget beh
 | Bläddra i affären | 1 och 2 | U och I |
 | Köp | 3 | O |
 | Byt spelare | 4 | P |
+| Boxas (kräver boxningskit) | E | L |
 
 Esc pausar och M stänger av musiken, och sedan allt ljud.
 
@@ -29,6 +30,16 @@ En period slutar när någon gör mål, eller efter 45 sekunder. Då öppnar aff
 Inför varje period kommer nya murar och lasrar. Ett mål ger 6 coins i första perioden, och sedan 2 mer för varje period.
 
 Varje lag har en målvakt som åker fram och tillbaka. Den är gratis, kan inte slås ut och räknas inte som en spelare.
+
+## Boxning
+
+Köp ett boxningskit i affären för 8 coins. Ställ dig nära en motståndare och tryck E (röd) eller L (blå), så stannar matchen och ni två hamnar i en boxningsring. Kitet går åt.
+
+- Gå med vänster och höger, slå med skjutknappen och blocka genom att hålla in S eller nedåtpilen.
+- Den som slår på ett block blir yr en stund. Man orkar bara blocka i drygt en sekund i taget.
+- Man tål fem slag. Efter 15 sekunder vinner den som har flest hjärtan kvar. Är det lika tappar ingen liv.
+- Ni två styr alltid boxarna, även om datorn styrde figuren på planen.
+- Förloraren tappar 30 liv, och har den mindre kvar så dör den. Sedan fortsätter matchen precis där den var.
 
 ## Bra att veta
 
