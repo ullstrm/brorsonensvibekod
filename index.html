@@ -108,6 +108,9 @@ const REGLER = {
   meteorVarning: 0.9,        // så många sekunder syns skuggan innan det smäller
   meteorMellanrum: 0.28,     // sekunder mellan meteorerna
   mestSpelarePerLag: 5,
+  slumpaHal: true,           // false = hålen ligger där det står under BANA
+  halPerSida: 3,             // blir det trångt av alla torn kan det bli färre
+  halStorlek: 27,
   murarPerSida: 2,           // banan slumpas om varje period
   rodaLasrarPerSida: 2,
   svartaLasrarPerSida: 1,
@@ -180,7 +183,7 @@ const TORN = {
 
 // Banan. Planen går från x 40 till 1240 och från y 80 till 600.
 // Allt här kommer också på andra sidan, så att det blir rättvist.
-// Murar och lasrar slumpas fram inför varje period.
+// Murar, lasrar och hål slumpas fram inför varje period.
 const BANA = {
   hal:        [{ x: 425, y: 250, r: 27 }, { x: 290, y: 520, r: 27 }, { x: 640, y: 135, r: 27 }],
   bananskal:  [{ x: 530, y: 170 }, { x: 240, y: 260 }],
@@ -231,6 +234,8 @@ const spegla = {
 };
 for (const k in BANA) BANA[k] = BANA[k].flatMap(d => [d, (spegla[k] || (p => ({ ...p, x: B - p.x, y: 2 * MY - p.y })))(d)]);
 
+const fastaHal = BANA.hal;
+
 let skala = 1;
 function anpassa() {
   const s = Math.min(innerWidth / B, innerHeight / H), d = Math.min(devicePixelRatio || 1, 2);
@@ -267,15 +272,28 @@ function nyMatch() {
   lag.forEach((l, i) => { l.styr = nySpelare(i, "egen"); });
   nyBoll(); nyBana();
 }
-// Slumpar nya murar och lasrar. Provar tills det går att ta sig mellan målen.
+// Slumpar hålen i par. Båda platserna i ett par måste vara lediga, annars provas ett nytt par.
+function slumpaHal(hemma) {
+  if (!REGLER.slumpaHal) return fastaHal;
+  const r = REGLER.halStorlek, hal = [], undvik = [...hemma.flatMap(h => [[h, 50], [{ x: B - h.x, y: h.y }, 50]]), ...katapulter.map(k => [k, 56]), [{ x: MX, y: MY }, 90],
+    ...byggen.map(b => [b, b.typ === "mur" ? 60 : TR + 24]), ...bananer.filter(b => b.lag >= 0).map(b => [b, 26])];
+  const ledigt = h => undvik.every(([o, d]) => avst(o, h) > r + d) && hal.every(q => avst(q, h) > r * 2 + 70);
+  for (let n = 0; n < REGLER.halPerSida; n++) for (let i = 0; i < 60; i++) {
+    const h = { x: slump(230, MX), y: slump(T + r + 18, N - r - 18), r }, q = { x: B - h.x, y: 2 * MY - h.y, r };
+    if (ledigt(h) && ledigt(q) && avst(h, q) > r * 2 + 70) { hal.push(h, q); break; }
+  }
+  return hal;
+}
+// Slumpar nya hål, murar och lasrar. Provar tills det går att ta sig mellan målen.
 function nyBana() {
   const hemma = [0, 1, 2, 3, 4].map(i => ({ x: 150 + (i % 2) * 50, y: MY + [0, -70, 70, -35, 35][i] }));
-  const saker = [...BANA.hal.map(h => [h, h.r + 24]), ...katapulter.map(k => [k, 56]), ...hemma.map(h => [h, 50]), [{ x: MX, y: MY }, 90],
+  const fasta = [...katapulter.map(k => [k, 56]), ...hemma.map(h => [h, 50]), [{ x: MX, y: MY }, 90],
     ...byggen.map(b => [b, b.typ === "mur" ? 60 : TR + 24]), ...bananer.filter(b => b.lag >= 0).map(b => [b, 26]), ...alla.map(a => [a, 36])];
-  const fritt = (l, extra) => saker.every(([o, d]) => tillLinje(o.x, o.y, l) > d + extra);
+  let saker = fasta; const fritt = (l, extra) => saker.every(([o, d]) => tillLinje(o.x, o.y, l) > d + extra);
   const isar = (l, m) => { for (let t = 0; t <= 1; t += 0.1) if (tillLinje(l.x1 + (l.x2 - l.x1) * t, l.y1 + (l.y2 - l.y1) * t, m) < 48) return false; return true; };
   for (let forsok = 0; forsok < 40; forsok++) {
     const linjer = [], murar = [], lasrar = [];
+    BANA.hal = slumpaHal(hemma); saker = [...BANA.hal.map(h => [h, h.r + 24]), ...fasta];
     const sorter = [...Array(REGLER.murarPerSida).fill("mur"), ...Array(REGLER.svartaLasrarPerSida).fill("svart"), ...Array(REGLER.rodaLasrarPerSida).fill("rod")];
     for (const sort of sorter) for (let i = 0; i < 60; i++) {
       const lang = slump(70, 120) / 2, staende = Math.random() < 0.5, x = slump(230, 610), y = slump(T + 30, N - 30);
@@ -288,10 +306,10 @@ function nyBana() {
     }
     BANA.vaggar = murar; BANA.lasrar = lasrar;
     if (hittaVag({ x: V + 60, y: MY, lag: 0 }, { x: HO - 60, y: MY }, false)) break;
-    BANA.vaggar = []; BANA.lasrar = [];       // gick inte, prova igen
+    BANA.vaggar = []; BANA.lasrar = []; if (REGLER.slumpaHal) BANA.hal = [];       // gick inte, prova igen
   }
-  // Ta bort coins och bananskal som hamnade i en mur
-  const ute = o => BANA.vaggar.every(v => Math.hypot(o.x - klamp(o.x, v.x, v.x + v.b), o.y - klamp(o.y, v.y, v.y + v.h)) > 16);
+  // Ta bort coins och bananskal som hamnade i en mur eller ett hål
+  const ute = o => BANA.hal.every(h => avst(h, o) > h.r + 12) && BANA.vaggar.every(v => Math.hypot(o.x - klamp(o.x, v.x, v.x + v.b), o.y - klamp(o.y, v.y, v.y + v.h)) > 16);
   coins = coins.filter(ute); bananer = bananer.filter(ute);
 }
 const malVarde = () => REGLER.coinsForMal + REGLER.coinsMerPerPeriod * Math.max(0, period - (lage === "handel" ? 0 : 1));

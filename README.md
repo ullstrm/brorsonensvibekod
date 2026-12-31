@@ -28,7 +28,7 @@ Esc pausar och M stänger av musiken, och sedan allt ljud.
 
 En period slutar när någon gör mål, eller efter 45 sekunder. Då öppnar affären i 30 sekunder och alla faror stängs av. Vill ni börja direkt? Båda ställer sig i sitt eget mål i 3 sekunder.
 
-Inför varje period kommer nya murar och lasrar. Ett mål ger 6 coins i första perioden, och sedan 2 mer för varje period.
+Inför varje period kommer nya murar, lasrar och hål. De hamnar aldrig där ni har byggt, och båda sidor är speglade så att det blir rättvist. Ett mål ger 6 coins i första perioden, och sedan 2 mer för varje period.
 
 Varje lag har en målvakt som åker fram och tillbaka. Den är gratis, kan inte slås ut och räknas inte som en spelare.
 
