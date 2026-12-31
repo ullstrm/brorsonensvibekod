@@ -20,7 +20,7 @@ Det går också att ladda ner `index.html` och dubbelklicka på filen. Inget beh
 | Köp | 3 | O |
 | Byt spelare | 4 | P |
 | Boxas (kräver boxningskit) | E | L |
-| Skicka meteorer (kräver meteorkit) | Q | K |
+| Kasta trollformel (köps i affären) | Q | K |
 
 Esc pausar och M stänger av musiken, och sedan allt ljud.
 
@@ -42,9 +42,17 @@ Köp ett boxningskit i affären för 8 coins. Ställ dig nära en motståndare o
 - Ni två styr alltid boxarna, även om datorn styrde figuren på planen.
 - Förloraren tappar 30 liv, och har den mindre kvar så dör den. Sedan fortsätter matchen precis där den var.
 
-## Meteorregn
+## Trollformler
 
-Köp ett meteorkit i affären för 6 coins. Tryck Q (röd) eller K (blå) under matchen, så regnar tio meteorer ner över motståndarna. Det drar 25 mana och kitet går åt. Har du för lite mana får du behålla kitet.
+Trollformler köper du i affären. Tryck Q (röd) eller K (blå) under matchen för att kasta. Varje trollformel räcker en gång och drar 25 mana, och du kan bara ha en åt gången. Har du för lite mana får du behålla den.
+
+### Sonic Boom, 8 coins
+
+En tryckvåg går ut i en ring runt dig. Den puttar bort alla andra spelare, bollen, bomber, coins, flaskor och bananskal. Spelare tar ingen skada, men de kan puttas ner i hål eller in i lasrar. Motståndarens torn och murar tar 2 skada om de är nära och 1 om de är längre bort. De tål 3. De glider också iväg, tills något är i vägen. Hamnar de i ett hål är de borta. Vägen mellan målen blir aldrig stängd. Dina egna byggen och periodens slumpade murar står kvar.
+
+### Meteorregn, 6 coins
+
+Tio meteorer regnar ner över motståndarna.
 
 Skuggorna på marken visar var meteorerna slår ner. Varje träff tar 12 liv. Ditt eget lag och tornen klarar sig.
 
