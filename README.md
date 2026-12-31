@@ -33,7 +33,7 @@ Varje lag har en målvakt som åker fram och tillbaka. Den är gratis, kan inte 
 ## Bra att veta
 
 - Håll in skjutknappen för att ladda skottet i tre steg. Skottet går när du släpper. Ett snabbt tryck ger ett löst skott eller en passning.
-- Har du full mana och håller in i 2 sekunder blir skottet en eldboll. Den far igenom allt, förstör motståndarens torn och murar och tar 40 liv. Den kostar all mana, som fylls på medan ni spelar.
+- Har du full mana och håller in i 2 sekunder blir skottet en eldboll. Den far igenom allt, förstör motståndarens torn och murar och tar 40 liv. Den kostar all mana. Mana fylls på väldigt långsamt, men du kan köpa mer i pausen eller hämta lila flaskor på planen.
 - Alla lag börjar med en spelare. Datorn styr de spelare du köper, men du kan byta till dem.
 - Köpta spelare stannar i två perioder. Prickarna över namnet visar hur många som är kvar. Den sista spelaren i laget försvinner aldrig.
 - Torn, murar och bananskal hamnar framför din spelare, och bara i dina egna zoner.
