@@ -50,12 +50,12 @@ Skuggorna på marken visar var meteorerna slår ner. Varje träff tar 12 liv. Di
 
 ### Spela in ett eget Kawabonga
 
-Webbläsarens röst ropar när meteorerna kommer. Vill ni ropa själva? Gör en mapp som heter `ljud` bredvid `index.html` och lägg inspelningen där. Filen ska heta `kawabonga.mp3`, `kawabonga.m4a` eller `kawabonga.wav`. Ladda om sidan, så används den i stället.
+Vill ni höra ett rop när meteorerna kommer? Spela in ett eget. Gör en mapp som heter `ljud` bredvid `index.html` och lägg inspelningen där. Filen ska heta `kawabonga.mp3`, `kawabonga.m4a` eller `kawabonga.wav`. Ladda om sidan, så används den.
 
 ## Bra att veta
 
 - Håll in skjutknappen för att ladda skottet i tre steg. Skottet går när du släpper. Ett snabbt tryck ger ett löst skott eller en passning.
-- Har du full mana och håller in i 2 sekunder blir skottet en eldboll. Den far igenom allt, förstör motståndarens torn och murar och tar 40 liv. Den kostar all mana. Mana fylls på väldigt långsamt, men du kan köpa mer i pausen eller hämta lila flaskor på planen.
+- Har du full mana och håller in i 2 sekunder blir skottet en eldboll. Den far igenom allt, går inte att sparka bort, förstör motståndarens torn och murar och tar 40 liv. Den kostar all mana. Mana fylls på väldigt långsamt, men du kan köpa mer i pausen eller hämta lila flaskor på planen.
 - Alla lag börjar med en spelare. Datorn styr de spelare du köper, men du kan byta till dem.
 - Köpta spelare stannar i två perioder. Prickarna över namnet visar hur många som är kvar. Den sista spelaren i laget försvinner aldrig.
 - Torn, murar och bananskal hamnar framför din spelare, och bara i dina egna zoner.

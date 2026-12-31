@@ -12,6 +12,10 @@
   canvas { display: block; }
   #meny { position: fixed; inset: 0; background: #14213df2; overflow: auto; padding: 16px; display: flex; }
   #meny[hidden] { display: none; }
+  #vakna { position: fixed; inset: 0; background: #14213d; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; cursor: pointer; }
+  #vakna[hidden] { display: none; }
+  #vakna p { font-size: 28px; animation: blinka 1.2s ease-in-out infinite alternate; }
+  @keyframes blinka { to { opacity: 0.45; } }
   #ruta { margin: auto; width: min(1000px, 100%); text-align: center; }
   h1 { margin: 0; font-size: clamp(34px, 8vw, 76px); line-height: 1.05; color: #ffe066; text-shadow: 0 5px 0 #b3541e; }
   #ruta > p { font: 700 17px/1.45 Arial, sans-serif; max-width: 44em; margin: 12px auto; }
@@ -43,9 +47,9 @@
       <dl><dt>← ↑ ↓ →</dt><dd>spring</dd><dt>Enter</dt><dd>skjut eller tackla, håll in för hårdare skott</dd><dt>U och I</dt><dd>bläddra i affären</dd><dt>O</dt><dd>köp</dd><dt>P</dt><dd>byt spelare</dd><dt>L och K</dt><dd>boxningskit och meteorkit</dd></dl></section>
   </div>
   <button id="start">Starta matchen</button>
-  <p id="ljudtips" hidden>🎵 Klicka eller tryck på en tangent för att få musik.</p>
   <p>Esc pausar spelet. M stänger av musiken, och sedan allt ljud.</p>
 </div></div>
+<div id="vakna" hidden><h1>FOOTBALL FIGHT</h1><p>🎵 Tryck på en tangent eller klicka</p></div>
 <script>
 "use strict";
 
@@ -200,7 +204,7 @@ const TANGENTER = [
   { upp: "ArrowUp", ner: "ArrowDown", vanster: "ArrowLeft", hoger: "ArrowRight", skjut: "Enter", bak: "KeyU", fram: "KeyI", kop: "KeyO", byt: "KeyP", box: "KeyL", meteor: "KeyK" },
 ];
 // Ropet när man skickar meteorerna. Spela in ett eget och lägg filen i mappen "ljud", så används det.
-// Den första filen som finns används. Finns ingen läser webbläsarens röst upp ropet.
+// Den första filen som finns används. Finns ingen syns bara texten.
 const ROP = { text: "KAWABONGA!", filer: ["ljud/kawabonga.mp3", "ljud/kawabonga.m4a", "ljud/kawabonga.wav"] };
 const LAG = [{ namn: "Röda laget", farg: "#e5383b", mork: "#8f1b22" }, { namn: "Blåa laget", farg: "#2f80ed", mork: "#174a94" }];
 
@@ -537,7 +541,7 @@ function skjut(s, mot, steg) {
   const fot = { x: s.x + hx * 16, y: s.y + hy * 16 };
   const bomb = !mot && lag[s.lag].styr === s && bombVidFoten(s);
   if (bomb && (boll.flyg || avst(fot, bomb) < avst(fot, boll))) return sparkaBomb(s, bomb, laddat);
-  if (!boll.flyg && avst(fot, boll) < 40) {
+  if (!boll.flyg && boll.eld <= 0 && avst(fot, boll) < 40) {      // en eldboll som är på väg går inte att sparka bort
     const g = { x: s.lag ? V : HO, y: MY + slump(-45, 45) }, d = avst(g, boll) || 1, gx = (g.x - boll.x) / d, gy = (g.y - boll.y) / d;
     // Lite hjälp att sikta: på målet, eller på en medspelare om man siktar mer åt det hållet
     boll.passTill = null;
@@ -1104,12 +1108,25 @@ function vinst(l, varfor) { vinnare = l; orsak = varfor; bytLage("slut"); ljud("
 
 // ---------- Ljud (datorn gör dem själv) ----------
 let ac = null; const senast = {};
-function startaLjud() { try { ac = ac || new AudioContext(); if (ac.state !== "running") ac.resume().catch(() => {}); } catch { ac = null; } }
 // Webbläsaren tillåter inget ljud förrän man klickat eller tryckt på en tangent, även efter en omladdning.
-// Därför startar musiken vid det första man gör, var på sidan det än är.
-let harRort = false;
-for (const h of ["pointerdown", "pointerup", "keydown"]) addEventListener(h, () => { harRort = true; startaLjud(); }, true);
-startaLjud();      // vissa webbläsare tillåter ljud direkt
+// Ljud som skapats för tidigt vaknar inte alltid, så då byts det mot ett nytt.
+let harRort = false, skapat = { nar: 0, tillatet: false }, puls = { nar: 0, tid: -1 };
+function startaLjud() {
+  const nu = performance.now(), tillatet = navigator.userActivation ? navigator.userActivation.isActive : harRort;
+  try {
+    const trasigt = ac && (ac.state !== "running" ? tillatet && (!skapat.tillatet || nu - skapat.nar > 1000) : nu - puls.nar > 1000 && puls.tid === ac.currentTime);
+    if (trasigt) { ac.close().catch(() => {}); ac = null; }
+    if (!ac) { ac = new AudioContext(); skapat = { nar: nu, tillatet }; musikUt = null; nastaTon = 0; for (const k in senast) delete senast[k]; puls = { nar: nu, tid: -1 }; }
+    if (ac.state !== "running") ac.resume().catch(() => {}); else if (puls.tid !== ac.currentTime) puls = { nar: nu, tid: ac.currentTime };
+  } catch { ac = null; }
+}
+for (const h of ["pointerdown", "pointerup", "click", "keydown", "keyup"]) addEventListener(h, e => {
+  if (e.key === "Escape" || e.metaKey || e.ctrlKey) return;
+  harRort = true; startaLjud();
+  // Det första trycket tar bara bort startbilden
+  if (!$("vakna").hidden && (h === "click" || h === "keydown")) { $("vakna").hidden = true; e.stopPropagation(); e.preventDefault(); }
+}, true);
+setTimeout(() => { startaLjud(); setTimeout(() => { if (!harRort && ac && ac.state !== "running") $("vakna").hidden = false; }, 100); });      // vissa webbläsare tillåter ljud direkt
 function ton(a, b, langd, styrka, typ = "sine", vanta = 0) {
   const t = ac.currentTime + vanta, o = ac.createOscillator(), g = ac.createGain();
   o.type = typ; o.frequency.setValueAtTime(a, t); o.frequency.exponentialRampToValueAtTime(b, t + langd);
@@ -1144,33 +1161,9 @@ let ropFil = null;
   if (i >= ROP.filer.length) return;
   const a = new Audio(); a.preload = "auto"; a.oncanplaythrough = () => { ropFil = a; }; a.onerror = () => letaRop(i + 1); a.src = ROP.filer[i];
 })(0);
-const roster = () => { try { return speechSynthesis.getVoices(); } catch { return []; } };
-roster();                    // vissa webbläsare hämtar rösterna först när man frågar
 function ropaKawabonga() {
-  if (ljudLage === 2) return;
-  if (ropFil) { ropFil.currentTime = 0; ropFil.play().catch(ropaMedRost); return; }
-  ropaMedRost();
-}
-function ropaMedRost() {
-  // Helst en engelsk röst som finns i datorn. Den säger ropet som i filmerna
-  const alla = roster().filter(r => r.localService), r = alla.find(r => r.lang.startsWith("en") && r.default) || alla.find(r => r.lang.startsWith("en")) || alla[0];
-  if (!r) return ropaMedTon();
-  const u = new SpeechSynthesisUtterance(r.lang.startsWith("en") ? "Cowabunga!" : "Kawabanga!");
-  let hors = false; u.voice = r; u.lang = r.lang; u.pitch = 1.4; u.rate = 0.85; u.volume = 1; u.onstart = () => { hors = true; };
-  speechSynthesis.cancel(); speechSynthesis.speak(u);
-  setTimeout(() => { if (!hors) { speechSynthesis.cancel(); ropaMedTon(); } }, 900);
-}
-// Reserv när det inte finns någon röst: ett eget ljud med fyra stavelser, ka-wa-bong-a
-function ropaMedTon() {
-  if (!ac || ac.state !== "running") return;
-  const t = ac.currentTime, o = ac.createOscillator(), ut = ac.createGain(); o.type = "sawtooth"; ut.gain.value = 0.001; ut.connect(ac.destination);
-  const munnar = [0, 1].map(() => { const f = ac.createBiquadFilter(); f.type = "bandpass"; f.Q.value = 6; o.connect(f).connect(ut); return f; });
-  // start, slut, ton, och hur öppen munnen är
-  for (const [a, b, ton, m1, m2] of [[0, 0.16, 230, 800, 1250], [0.19, 0.36, 260, 750, 1150], [0.4, 0.72, 360, 480, 850], [0.76, 1.35, 300, 850, 1300]]) {
-    o.frequency.setTargetAtTime(ton, t + a, 0.02); munnar[0].frequency.setTargetAtTime(m1, t + a, 0.03); munnar[1].frequency.setTargetAtTime(m2, t + a, 0.03);
-    ut.gain.setTargetAtTime(1.1, t + a, 0.015); ut.gain.setTargetAtTime(0.001, t + b, 0.03);
-  }
-  o.start(t); o.stop(t + 1.6);
+  if (!ropFil || ljudLage === 2) return;
+  ropFil.currentTime = 0; ropFil.play().catch(() => {});
 }
 
 // ---------- Musik ----------
@@ -1207,7 +1200,6 @@ function musikSteg(t, langd, lugn) {
   tonNr++;
 }
 function uppdateraMusik() {
-  $("ljudtips").hidden = !ac || ac.state === "running";
   if (!ac || ac.state !== "running" || ljudLage || paus || lage === "slut" || !MUSIK.styrka) return;
   if (!musikUt) {
     musikUt = ac.createGain(); musikUt.gain.value = MUSIK.styrka; musikUt.connect(ac.destination);
