@@ -28,7 +28,7 @@
   dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 12px 0 0; text-align: left; font: 700 16px/1.5 Arial, sans-serif; }
   dt { background: #14213d; border-radius: 8px; padding: 0 10px; text-align: center; } dd { margin: 0; }
   button { font: inherit; font-size: 26px; border: 0; border-radius: 18px; padding: 12px 34px; background: #ffe066; color: #14213d; cursor: pointer; box-shadow: 0 5px 0 #b3541e; }
-  #ljudknapp { font-size: 16px; padding: 10px 20px; background: #2b3d6b; color: #fff; box-shadow: none; }
+  #ljudknapp, #ljudvag { font-size: 16px; padding: 10px 20px; background: #2b3d6b; color: #fff; box-shadow: none; }
   :focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 </style>
 </head>
@@ -48,10 +48,10 @@
       <dl><dt>← ↑ ↓ →</dt><dd>spring</dd><dt>Enter</dt><dd>skjut eller tackla, håll in för hårdare skott</dd><dt>U och I</dt><dd>bläddra i affären</dd><dt>O</dt><dd>köp</dd><dt>P</dt><dd>byt spelare</dd><dt>L och K</dt><dd>boxningskit och meteorkit</dd></dl></section>
   </div>
   <button id="start">Starta matchen</button>
-  <p><button id="ljudknapp"></button></p>
+  <p><button id="ljudknapp"></button> <button id="ljudvag"></button></p>
   <p>Esc pausar spelet. M eller knappen här ovanför stänger av musiken, och sedan allt ljud.</p>
 </div></div>
-<div id="vakna" hidden><h1>FOOTBALL FIGHT</h1><p>🎵 Tryck på en tangent eller klicka</p></div>
+<div id="vakna"><h1>FOOTBALL FIGHT</h1><p>🎵 Tryck på en tangent eller klicka</p></div>
 <script>
 "use strict";
 
@@ -397,7 +397,7 @@ function uppdateraLaddning(dt) {
   }
 }
 addEventListener("blur", () => { nere.clear(); lag.forEach(l => { l.ladd = null; }); if (["spel", "handel", "box"].includes(lage)) paus = true; });
-canvas.addEventListener("pointerdown", () => { window.focus(); startaLjud(); if (paus) paus = false; else if (lage === "slut" && lageTid > 0.8) starta(); });
+canvas.addEventListener("pointerdown", () => { window.focus(); if (paus) paus = false; else if (lage === "slut" && lageTid > 0.8) starta(); });
 
 const iLaget = l => alla.filter(s => s.lag === l);
 function byt(l) {
@@ -1111,35 +1111,48 @@ function vinst(l, varfor) { vinnare = l; orsak = varfor; bytLage("slut"); ljud("
 // ---------- Ljud (datorn gör dem själv) ----------
 let ac = null; const senast = {};
 // Webbläsaren tillåter inget ljud förrän man klickat eller tryckt på en tangent, även efter en omladdning.
-// Ljud som skapats för tidigt vaknar inte alltid, så då byts det mot ett nytt.
-let harRort = false, skapat = { nar: 0, tillatet: false }, puls = { nar: 0, tid: -1 };
+// Därför skapas ljudet först vid ett tryck. Allt ljud går genom "utgang".
+let utgang = null, hogtalare = null, skapat = 0, puls = { nar: 0, tid: -1 };
+let andraVagen = false; try { andraVagen = localStorage.getItem("ff-ljudvag") === "2"; } catch {}
+function stangLjud() {
+  if (hogtalare) { hogtalare.pause(); hogtalare.srcObject = null; hogtalare = null; }
+  if (ac) ac.close().catch(() => {});
+  ac = utgang = musikUt = null; nastaTon = 0; for (const k in senast) delete senast[k];
+}
 function startaLjud() {
-  const nu = performance.now(), tillatet = navigator.userActivation ? navigator.userActivation.isActive : harRort;
+  const nu = performance.now();
   try {
-    const trasigt = ac && (ac.state !== "running" ? tillatet && (!skapat.tillatet || nu - skapat.nar > 1000) : nu - puls.nar > 1000 && puls.tid === ac.currentTime);
-    if (trasigt) { ac.close().catch(() => {}); ac = null; }
-    if (!ac) { ac = new AudioContext(); skapat = { nar: nu, tillatet }; musikUt = null; nastaTon = 0; for (const k in senast) delete senast[k]; puls = { nar: nu, tid: -1 }; }
+    // Ljud som inte vaknat, eller som stannat fast det säger att det är igång, byts mot ett nytt
+    if (ac && nu - skapat > 1000 && (ac.state !== "running" || nu - puls.nar > 1000 && puls.tid === ac.currentTime)) stangLjud();
+    if (!ac) {
+      ac = new AudioContext(); skapat = nu; puls = { nar: nu, tid: -1 }; utgang = ac.createGain();
+      if (andraVagen) {        // spela genom en vanlig ljudspelare i stället för direkt till högtalaren
+        const d = ac.createMediaStreamDestination(); utgang.connect(d); hogtalare = new Audio(); hogtalare.srcObject = d.stream;
+      } else utgang.connect(ac.destination);
+    }
     if (ac.state !== "running") ac.resume().catch(() => {}); else if (puls.tid !== ac.currentTime) puls = { nar: nu, tid: ac.currentTime };
+    if (hogtalare?.paused) hogtalare.play().catch(() => {});
   } catch { ac = null; }
 }
-for (const h of ["pointerdown", "pointerup", "click", "keydown", "keyup"]) addEventListener(h, e => {
+// Släpp ljudet när sidan laddas om, så att den nya sidan får börja från början
+addEventListener("pagehide", stangLjud);
+for (const h of ["pointerup", "click", "keydown"]) addEventListener(h, e => {
   if (e.key === "Escape" || e.metaKey || e.ctrlKey) return;
-  harRort = true; startaLjud();
+  startaLjud();
   // Det första trycket tar bara bort startbilden
-  if (!$("vakna").hidden && (h === "click" || h === "keydown")) { $("vakna").hidden = true; e.stopPropagation(); e.preventDefault(); }
+  if (!$("vakna").hidden && h !== "pointerup") { $("vakna").hidden = true; e.stopPropagation(); e.preventDefault(); }
 }, true);
-setTimeout(() => { startaLjud(); setTimeout(() => { if (!harRort && ac && ac.state !== "running") $("vakna").hidden = false; }, 100); });      // vissa webbläsare tillåter ljud direkt
 function ton(a, b, langd, styrka, typ = "sine", vanta = 0) {
   const t = ac.currentTime + vanta, o = ac.createOscillator(), g = ac.createGain();
   o.type = typ; o.frequency.setValueAtTime(a, t); o.frequency.exponentialRampToValueAtTime(b, t + langd);
   g.gain.setValueAtTime(styrka, t); g.gain.exponentialRampToValueAtTime(0.001, t + langd);
-  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + langd);
+  o.connect(g).connect(utgang); o.start(t); o.stop(t + langd);
 }
 function brus(langd, styrka, hz) {
   const n = Math.floor(ac.sampleRate * langd), buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
   const k = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
-  k.buffer = buf; f.type = "bandpass"; f.frequency.value = hz; g.gain.value = styrka; k.connect(f).connect(g).connect(ac.destination); k.start();
+  k.buffer = buf; f.type = "bandpass"; f.frequency.value = hz; g.gain.value = styrka; k.connect(f).connect(g).connect(utgang); k.start();
 }
 const LJUD = {
   spark: () => ton(220, 60, 0.12, 0.45, "triangle"), studs: () => ton(150, 70, 0.08, 0.2), svisch: () => brus(0.15, 0.3, 1200),
@@ -1155,7 +1168,7 @@ const LJUD = {
   vissla: () => ton(2100, 2200, 0.35, 0.08, "square"), mal: () => { brus(1.6, 0.8, 900); [523, 659, 784].forEach((f, i) => ton(f, f, 0.25, 0.15, "square", i * 0.12)); },
   seger: () => [523, 523, 659, 784, 659, 1047].forEach((f, i) => ton(f, f, 0.3, 0.15, "square", i * 0.15)),
 };
-function ljud(n) { if (!ac || ac.state !== "running" && !harRort || ljudLage === 2 || ac.currentTime - (senast[n] ?? -1) < 0.07) return; senast[n] = ac.currentTime; LJUD[n](); }
+function ljud(n) { if (!ac || ljudLage === 2 || ac.currentTime - (senast[n] ?? -1) < 0.07) return; senast[n] = ac.currentTime; LJUD[n](); }
 
 // ---------- Ropet ----------
 let ropFil = null;
@@ -1172,11 +1185,17 @@ function ropaKawabonga() {
 function bytLjud() { ljudLage = (ljudLage + 1) % 3; rop(MX, 210, ["Musik och ljud", "Bara ljud, ingen musik", "Helt tyst"][ljudLage], "#ffe066"); ljud("coin"); }
 let varIgang = false;
 $("ljudknapp").addEventListener("click", () => { if (varIgang) bytLjud(); varIgang = !!ac && ac.state === "running"; });
-$("ljudknapp").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); });      // annars startar matchen
+// Hörs inget fast musiken spelar? Då kan man byta väg till högtalaren. Valet sparas.
+$("ljudvag").addEventListener("click", () => {
+  andraVagen = !andraVagen; try { localStorage.setItem("ff-ljudvag", andraVagen ? "2" : "1"); } catch {}
+  stangLjud(); ljudLage = 0; startaLjud();
+});
+for (const k of ["ljudknapp", "ljudvag"]) $(k).addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); });      // annars startar matchen
 function visaLjud() {
   if (lage !== "meny") return;
   const igang = !!ac && ac.state === "running", t = !igang ? "🔇 Inget ljud än. Klicka här!" : ["🎵 Musiken spelar", "🔈 Bara ljud, ingen musik", "🔇 Helt tyst"][ljudLage];
   if ($("ljudknapp").textContent !== t) $("ljudknapp").textContent = t;
+  const v = "Hör du inget? Prova ljudväg " + (andraVagen ? 1 : 2); if ($("ljudvag").textContent !== v) $("ljudvag").textContent = v;
   // Det klick som väcker ljudet ska inte stänga av musiken
   if (!igang) varIgang = false; else if (!varIgang) setTimeout(() => { varIgang = true; }, 400);
 }
@@ -1218,7 +1237,7 @@ function uppdateraMusik() {
   visaLjud();
   if (!ac || ac.state !== "running" || ljudLage || paus || lage === "slut" || !MUSIK.styrka) return;
   if (!musikUt) {
-    musikUt = ac.createGain(); musikUt.gain.value = MUSIK.styrka; musikUt.connect(ac.destination);
+    musikUt = ac.createGain(); musikUt.gain.value = MUSIK.styrka; musikUt.connect(utgang);
     brusBuf = ac.createBuffer(1, ac.sampleRate / 4, ac.sampleRate); const d = brusBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   if (nastaTon < ac.currentTime) nastaTon = ac.currentTime + 0.05;
