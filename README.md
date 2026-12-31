@@ -32,6 +32,7 @@ Varje lag har en målvakt som åker fram och tillbaka. Den är gratis, kan inte 
 
 ## Bra att veta
 
+- Håll in skjutknappen för att ladda skottet i tre steg. Skottet går när du släpper. Ett snabbt tryck ger ett löst skott eller en passning.
 - Alla lag börjar med en spelare. Datorn styr de spelare du köper, men du kan byta till dem.
 - Köpta spelare stannar i två perioder. Prickarna över namnet visar hur många som är kvar. Den sista spelaren i laget försvinner aldrig.
 - Torn, murar och bananskal hamnar framför din spelare, och bara i dina egna zoner.

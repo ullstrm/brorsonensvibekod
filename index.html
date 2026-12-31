@@ -36,11 +36,11 @@
     <section><h2>Röda laget</h2>
       <label>Din spelare heter <input id="namn0" maxlength="12" value="Röding" autocomplete="off"></label>
       <label>Din extraspelare heter <input id="extra0" maxlength="12" value="Tomaten" autocomplete="off"></label>
-      <dl><dt>W A S D</dt><dd>spring</dd><dt>Mellanslag</dt><dd>skjut bollen, eller knuffa någon</dd><dt>1 och 2</dt><dd>bläddra i affären</dd><dt>3</dt><dd>köp</dd><dt>4</dt><dd>byt spelare</dd></dl></section>
+      <dl><dt>W A S D</dt><dd>spring</dd><dt>Mellanslag</dt><dd>skjut eller knuffa, håll in för hårdare skott</dd><dt>1 och 2</dt><dd>bläddra i affären</dd><dt>3</dt><dd>köp</dd><dt>4</dt><dd>byt spelare</dd></dl></section>
     <section><h2>Blåa laget</h2>
       <label>Din spelare heter <input id="namn1" maxlength="12" value="Blåbär" autocomplete="off"></label>
       <label>Din extraspelare heter <input id="extra1" maxlength="12" value="Smurfen" autocomplete="off"></label>
-      <dl><dt>← ↑ ↓ →</dt><dd>spring</dd><dt>Enter</dt><dd>skjut bollen, eller knuffa någon</dd><dt>U och I</dt><dd>bläddra i affären</dd><dt>O</dt><dd>köp</dd><dt>P</dt><dd>byt spelare</dd></dl></section>
+      <dl><dt>← ↑ ↓ →</dt><dd>spring</dd><dt>Enter</dt><dd>skjut eller knuffa, håll in för hårdare skott</dd><dt>U och I</dt><dd>bläddra i affären</dd><dt>O</dt><dd>köp</dd><dt>P</dt><dd>byt spelare</dd></dl></section>
   </div>
   <button id="start">Starta matchen</button>
   <p>Esc pausar spelet. M stänger av musiken, och sedan allt ljud.</p>
@@ -70,6 +70,9 @@ const REGLER = {
   drivaSekunder: 3,          // när man drivit bollen så här länge är man som långsammast
   drivaLangsammast: 0.4,     // 0.4 = 40 procent av farten, 1 = man blir inte långsammare
   skottkraft: 640,
+  // Håll in skjutknappen för att ladda skottet i tre steg.
+  // efter = sekunder man måste hålla in, kraft = hur hårt det blir (1 = vanlig skottkraft)
+  laddning: [{ efter: 0, kraft: 0.6 }, { efter: 0.35, kraft: 0.85 }, { efter: 0.8, kraft: 1.15 }],
   knuffSkada: 8,
   rodLaserSkada: 10,         // svart laser: man dör direkt
   mestSpelarePerLag: 5,
@@ -215,12 +218,12 @@ function hem(s, i) {
 }
 function stadaBomber() { bomber = []; bombTid = [0, 0]; }
 function nyBoll() { boll = { x: MX, y: MY, vx: 0, vy: 0, snurr: 0, flyg: null, agare: -1, fri: 0, orord: 0, forare: null, forarTid: -9, passTill: null }; }
-function bytLage(l) { lage = l; lageTid = 0; }
+function bytLage(l) { lage = l; lageTid = 0; for (const q of lag) q.ladd = null; }
 function nyMatch() {
   alla = []; coins = []; byggen = []; skott = []; effekter = []; coinTid = 0; bananTid = 0; stadaBomber(); period = 0; periodTid = REGLER.periodSekunder; paus = false; vinnare = -1;
   bananer = BANA.bananskal.map(b => ({ ...b, lag: -1 }));
   katapulter = BANA.katapulter.map(k => ({ ...k, vila: 0, anim: 0 }));
-  lag = [0, 1].map(i => ({ coins: REGLER.coinsFranBorjan, val: 0, poang: 0, styr: null }));
+  lag = [0, 1].map(i => ({ coins: REGLER.coinsFranBorjan, val: 0, poang: 0, ladd: null, styr: null }));
   zoner = Array.from({ length: ANTAL }, (_, z) => ({ agare: z < ZONER.franBorjan ? 0 : z >= ANTAL - ZONER.franBorjan ? 1 : -1, last: false }));
   lag.forEach((l, i) => { l.styr = nySpelare(i, "egen"); });
   nyBoll(); nyBana();
@@ -324,22 +327,39 @@ addEventListener("keydown", e => {
   if (lage !== "spel" && lage !== "handel" || paus) return;
   TANGENTER.forEach((t, i) => {
     const l = lag[i];
-    if (knapp === t.skjut && l.styr && lage === "spel") skjut(l.styr);
+    if (knapp === t.skjut && l.styr && lage === "spel") l.ladd = 0;      // börja ladda, skottet går när man släpper
     if (knapp === t.bak) { l.val = (l.val + AFFAR.length - 1) % AFFAR.length; ljud("klick"); }
     if (knapp === t.fram) { l.val = (l.val + 1) % AFFAR.length; ljud("klick"); }
     if (knapp === t.kop) kop(i);
     if (knapp === t.byt) byt(i);
   });
 });
-addEventListener("keyup", e => nere.delete(e.code === "NumpadEnter" ? "Enter" : e.code));
-addEventListener("blur", () => { nere.clear(); if (lage === "spel" || lage === "handel") paus = true; });
+addEventListener("keyup", e => {
+  const knapp = e.code === "NumpadEnter" ? "Enter" : e.code;
+  nere.delete(knapp);
+  TANGENTER.forEach((t, i) => {
+    const l = lag[i]; if (knapp !== t.skjut || l.ladd === null) return;
+    const steg = laddSteg(l.ladd); l.ladd = null;
+    if (lage === "spel" && !paus && l.styr) skjut(l.styr, false, steg);
+  });
+});
+const laddSteg = tid => REGLER.laddning.findLastIndex(q => tid >= q.efter);
+function uppdateraLaddning(dt) {
+  for (const l of lag) {
+    if (l.ladd === null) continue;
+    const s = l.styr; if (!s || s.halk > 0 || s.stum > 0 || s.flyg) { l.ladd = null; continue; }      // man tappar laddningen om man blir träffad
+    const fore = laddSteg(l.ladd); l.ladd += dt;
+    if (laddSteg(l.ladd) > fore) ljud("ladd" + laddSteg(l.ladd));
+  }
+}
+addEventListener("blur", () => { nere.clear(); lag.forEach(l => { l.ladd = null; }); if (lage === "spel" || lage === "handel") paus = true; });
 canvas.addEventListener("pointerdown", () => { window.focus(); startaLjud(); if (paus) paus = false; else if (lage === "slut" && lageTid > 0.8) starta(); });
 
 const iLaget = l => alla.filter(s => s.lag === l);
 function byt(l) {
   const mina = iLaget(l); if (!mina.length) { lag[l].styr = null; return; }
   lag[l].styr = mina[(mina.indexOf(lag[l].styr) + 1) % mina.length];
-  lag[l].styr.vag = null; ljud("klick");
+  lag[l].styr.vag = null; lag[l].ladd = null; ljud("klick");
 }
 
 // ---------- Affären ----------
@@ -457,14 +477,16 @@ function dor(s, varfor, hal) {
 }
 
 // ---------- Skjuta och knuffa ----------
-function skjut(s, mot) {
+// steg = hur mycket spelaren laddat: 0, 1 eller 2. Utan steg blir det vanlig skottkraft.
+function skjut(s, mot, steg) {
   if (s.vila > 0 || s.halk > 0 || s.stum > 0 || s.flyg) return;
   s.vila = 0.35; s.spark = 0.18;
+  const laddat = steg === undefined ? 1 : REGLER.laddning[steg].kraft, fullt = steg === REGLER.laddning.length - 1;
   let hx = s.hx, hy = s.hy;
   const klant = mot ? klantig(s) : 0;
   const fot = { x: s.x + hx * 16, y: s.y + hy * 16 };
   const bomb = !mot && lag[s.lag].styr === s && bombVidFoten(s);
-  if (bomb && (boll.flyg || avst(fot, bomb) < avst(fot, boll))) return sparkaBomb(s, bomb);
+  if (bomb && (boll.flyg || avst(fot, bomb) < avst(fot, boll))) return sparkaBomb(s, bomb, laddat);
   if (!boll.flyg && avst(fot, boll) < 40) {
     const g = { x: s.lag ? V : HO, y: MY + slump(-45, 45) }, d = avst(g, boll) || 1, gx = (g.x - boll.x) / d, gy = (g.y - boll.y) / d;
     // Lite hjälp att sikta: på målet, eller på en medspelare om man siktar mer åt det hållet
@@ -472,9 +494,9 @@ function skjut(s, mot) {
     let bast = 0.88, passning = 0;
     if (mot || hx * gx + hy * gy > bast) bast = mot ? 2 : hx * gx + hy * gy;
     const sikte = bast > 0.88 ? [gx, gy] : [hx, hy];
-    if (!mot && d > 480) bast = 0.88;      // långt från målet är det bättre att passa
+    if (!mot && !fullt && d > 480) bast = 0.88;      // långt från målet är det bättre att passa
     for (const m of alla) {
-      if (mot || m.lag !== s.lag || m === s || m.flyg) continue;
+      if (mot || fullt || m.lag !== s.lag || m === s || m.flyg) continue;
       const p = { x: m.x + m.vx * 0.3, y: m.y + m.vy * 0.3 }, l = avst(p, boll) || 1, px = (p.x - boll.x) / l, py = (p.y - boll.y) / l;
       if (l < 70 || l > 750 || s.hx * px + s.hy * py <= bast || !serVarandra(boll, p)) continue;
       bast = s.hx * px + s.hy * py; sikte[0] = px; sikte[1] = py; passning = l; boll.passTill = m;
@@ -483,7 +505,8 @@ function skjut(s, mot) {
     if (Math.random() < klant * 0.6) { s.vila = 0.9; rop(s.x, s.y - 50, "Miss!", "#fff"); ljud("svisch"); return; }
     const fel = slump(-1, 1) * klant * 1.3, co = Math.cos(fel), si = Math.sin(fel); [hx, hy] = [hx * co - hy * si, hx * si + hy * co];
     let k = REGLER.skottkraft * s.typ.bra * (mot ? 0.8 : 1);
-    if (passning) k = Math.min(k, 280 + passning * 0.9);   // en passning är lagom hård
+    // En passning blir lagom hård av sig själv. Ett fulladdat skott är aldrig en passning.
+    if (passning) k = Math.min(k, 280 + passning * 0.9); else k *= laddat;
     boll.vx = hx * k; boll.vy = hy * k; boll.agare = s.lag; boll.fri = 0.3; boll.orord = 0;
     damm(boll.x, boll.y, 6, ["#fff"]); ljud("spark"); return;
   }
@@ -506,8 +529,8 @@ function bombMal(s, bomb) {
   }
   return bast;
 }
-function sparkaBomb(s, b) {
-  const m = bombMal(s, b), d = m && avst(m, b), k = REGLER.skottkraft * s.typ.bra;
+function sparkaBomb(s, b, laddat) {
+  const m = bombMal(s, b), d = m && avst(m, b), k = REGLER.skottkraft * s.typ.bra * laddat;
   b.vx = (m ? (m.x - b.x) / d : s.hx) * k; b.vy = (m ? (m.y - b.y) / d : s.hy) * k; b.lag = s.lag; b.fri = 0.3;
   damm(b.x, b.y, 6, ["#fff"]); ljud("spark");
 }
@@ -855,7 +878,7 @@ function uppdatera(dt) {
   for (const k of katapulter) { k.vila = Math.max(0, k.vila - dt); k.anim = Math.max(0, k.anim - dt); }
   for (const s of [...alla]) if (alla.includes(s)) uppdateraSpelare(s, dt);
   knuffaIsar();
-  uppdateraBoll(dt);
+  uppdateraLaddning(dt); uppdateraBoll(dt);
   for (const b of [...byggen]) uppdateraTorn(b, dt);
   uppdateraSkott(dt); uppdateraBomber(dt);
   const kvar = [iLaget(0).length, iLaget(1).length];
@@ -881,6 +904,7 @@ function brus(langd, styrka, hz) {
 }
 const LJUD = {
   spark: () => ton(220, 60, 0.12, 0.45, "triangle"), studs: () => ton(150, 70, 0.08, 0.2), svisch: () => brus(0.15, 0.3, 1200),
+  ladd1: () => ton(520, 660, 0.09, 0.12, "square"), ladd2: () => ton(780, 1040, 0.14, 0.14, "square"),
   smack: () => { brus(0.15, 0.8, 500); ton(170, 45, 0.18, 0.35, "sawtooth"); }, klick: () => ton(500, 600, 0.05, 0.08, "square"),
   coin: () => { ton(990, 990, 0.07, 0.1, "square"); ton(1320, 1320, 0.14, 0.1, "square", 0.07); }, kop: () => [440, 660, 880].forEach((f, i) => ton(f, f, 0.12, 0.12, "square", i * 0.07)),
   nej: () => ton(200, 130, 0.2, 0.15, "square"), halk: () => ton(900, 200, 0.4, 0.15, "sine"), katapult: () => ton(200, 1100, 0.45, 0.2, "triangle"),
@@ -1031,6 +1055,12 @@ function ritaSpelare(s) {
   if (s.halk > 0 || s.flyg) { c.translate(0, -10); c.rotate(tid * (s.flyg ? 12 : 16)); c.translate(0, 10); }
   ritaGubbe(s.typ, s.lag, 0, 0, 1, { steg: s.steg, hx: s.hx, spark: s.spark, fart: Math.hypot(s.vx, s.vy), yr: s.stum > 0 || s.halk > 0 }); c.restore();
   if (lage === "spel" && skyddad(s)) { c.strokeStyle = `rgba(160,220,255,${0.5 + 0.4 * Math.sin(tid * 10)})`; c.lineWidth = 4; c.beginPath(); c.ellipse(s.x, s.y - 16, 30, 40, 0, 0, 7); c.stroke(); }
+  // Laddmätaren: ett, två eller tre block
+  if (styr && lag[s.lag].ladd > 0.1) {
+    const n = laddSteg(lag[s.lag].ladd), sk = n === 2 ? Math.sin(tid * 60) * 1.5 : 0;
+    ruta(s.x - 27 + sk, s.y + 25, 54, 12, 4, "#14213d");
+    for (let i = 0; i < 3; i++) ruta(s.x - 25 + i * 17 + sk, s.y + 27, 16, 8, 2, i <= n ? ["#7ae582", "#ffe066", "#ff4d5a"][i] : "#ffffff30");
+  }
   // Svettdroppar när man är trött
   if (s.driv > REGLER.drivaSekunder * 0.5) for (const q of [-1, 1]) { const f = (tid * 2 + q * 0.25 + 1) % 1; oval(s.x + q * (15 + f * 9), s.y - 38 - z + f * f * 16, 2.5, 4, "#9be7ff"); }
   const bomb = styr && lage === "spel" && bombVidFoten(s), m = bomb && bombMal(s, bomb);
