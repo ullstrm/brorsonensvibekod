@@ -98,6 +98,7 @@ const REGLER = {
   boxHjartan: 5,             // så många slag tål man
   boxSkada: 30,              // så mycket liv tappar förloraren, och har man mindre kvar så dör man
   boxBlockSekunder: 1.2,     // så länge orkar man blocka i taget
+  mullvadVanta: 1,           // så länge måste man vänta nere i hålet innan man får hoppa upp
   mullvadSekunder: 3,        // så länge får man välja hål om man har ett mullvadskit
   // Meteorkit: köps i affären och räcker en gång. Skuggorna på marken visar var meteorerna slår ner
   meteorAntal: 10,
@@ -255,7 +256,7 @@ function hem(s, i) {
   s.vx = s.vy = 0; s.hx = s.lag ? -1 : 1; s.hy = 0; s.flyg = null; s.halk = s.stum = 0; s.mal = s.vag = null;
 }
 function stadaBomber() { meteorer = []; flaskor = []; flaskTid = 0; bomber = []; bombTid = [0, 0]; }
-function nyBoll() { boll = { x: MX, y: MY, vx: 0, vy: 0, snurr: 0, flyg: null, agare: -1, fri: 0, orord: 0, forare: null, forarTid: -9, passTill: null, eld: 0, brant: [] }; }
+function nyBoll() { boll = { x: MX, y: MY, vx: 0, vy: 0, snurr: 0, flyg: null, agare: -1, fri: 0, orord: 0, forare: null, forarTid: -9, passTill: null, buren: null, vantar: null, eld: 0, brant: [] }; }
 function bytLage(l) { lage = l; lageTid = 0; for (const q of lag) q.ladd = null; }
 function nyMatch() {
   alla = []; coins = []; byggen = []; skott = []; effekter = []; coinTid = 0; bananTid = 0; stadaBomber(); period = 0; periodTid = REGLER.periodSekunder; paus = false; vinnare = -1;
@@ -543,7 +544,7 @@ function skjut(s, mot, steg) {
   const fot = { x: s.x + hx * 16, y: s.y + hy * 16 };
   const bomb = !mot && lag[s.lag].styr === s && bombVidFoten(s);
   if (bomb && (boll.flyg || avst(fot, bomb) < avst(fot, boll))) return sparkaBomb(s, bomb, laddat);
-  if (!boll.flyg && boll.eld <= 0 && avst(fot, boll) < 40) {      // en eldboll som är på väg går inte att sparka bort
+  if (!boll.flyg && !boll.buren && !boll.vantar && boll.eld <= 0 && avst(fot, boll) < 40) {      // en eldboll som är på väg går inte att sparka bort
     const g = { x: s.lag ? V : HO, y: MY + slump(-45, 45) }, d = avst(g, boll) || 1, gx = (g.x - boll.x) / d, gy = (g.y - boll.y) / d;
     // Lite hjälp att sikta: på målet, eller på en medspelare om man siktar mer åt det hållet
     boll.passTill = null;
@@ -768,7 +769,7 @@ function datorn(s, dt) {
     s.fri = springFram ? friPlats(s, framme) : null;
     if (boll.passTill === s) s.mal = { x: klamp(boll.x + boll.vx * 0.3, V + SR, HO - SR), y: klamp(boll.y + boll.vy * 0.3, T + SR, N - SR) };
     else if (springFram && s.fri) s.mal = { ...s.fri };
-    else if (s === jagare && bollforare(s.lag) !== lag[s.lag].styr && !(manniska && avst(manniska, boll) < 60)) s.mal = "boll";
+    else if (s === jagare && !boll.buren && !boll.vantar && bollforare(s.lag) !== lag[s.lag].styr && !(manniska && avst(manniska, boll) < 60)) s.mal = "boll";
     else if (nara && avst(nara, s) < 320) s.mal = { x: nara.x, y: nara.y };
     else s.mal = { x: egetMal.x + (boll.x - egetMal.x) * 0.35, y: MY + (boll.y - MY) * 0.5 + (mina.indexOf(s) - 1) * 50 };
     s.vag = hittaVag(s, s.mal === "boll" ? { x: klamp(boll.x - gx * 24, V + SR, HO - SR), y: klamp(boll.y - gy * 24, T + SR, N - SR) } : s.mal, serBananer)
@@ -778,7 +779,7 @@ function datorn(s, dt) {
   if (s.fri && s.vag && lage === "spel" && avst(s, s.vag) < 12 && avst(s, s.fri) > 20) s.vag = hittaVag(s, s.fri);
   if (s.fri && avst(s, s.fri) < 30 && tid - s.ropat > 4) { s.ropat = tid; rop(s.x, s.y - 60, "Här!", "#7ae582"); }
   if (!s.vag) return [0, 0];
-  const nd = lage === "handel" ? 999 : avst(s, boll);
+  const nd = lage === "handel" || boll.buren || boll.vantar ? 999 : avst(s, boll);
   s.fast = nd < 45 && s.mal === "boll" ? (s.fast || 0) + dt : 0;      // hur länge man trasslat med bollen
   if (nd < 42 && s.mal === "boll") {
     const fram = ((boll.x - s.x) * gx + (boll.y - s.y) * gy) / (nd || 1);
@@ -798,6 +799,10 @@ function datorn(s, dt) {
 // Den som ramlar i ett hål är borta från planen en liten stund (som när man flyger) och väljer hål.
 function mullvadNer(s, i) {
   if (!lag[s.lag].mullvad || lag[s.lag].styr !== s || demo) return false;
+  // Den som drev bollen tar med den ner
+  if (boll.vantar ? boll.vantar.s === s && boll.vantar.hal === i : boll.forare === s && tid - boll.forarTid < 0.3 && !boll.flyg && boll.eld <= 0 && avst(boll, s) < 60) {
+    boll.buren = s; boll.vantar = null; boll.passTill = null; boll.agare = s.lag; boll.vx = boll.vy = 0;
+  }
   lag[s.lag].mullvad = false; Object.assign(s, { x: BANA.hal[i].x, y: BANA.hal[i].y, vx: 0, vy: 0, gift: 0, stum: 0, halk: 0, glid: 0, stopp: 0 });
   s.flyg = { hal: true, val: i, t: 0 }; ljud("halk"); return true;
 }
@@ -813,7 +818,7 @@ function halAt(i, dx, dy) {
 function valjHal(s, t, knapp) {
   const f = s.flyg, at = { [t.vanster]: [-1, 0], [t.hoger]: [1, 0], [t.upp]: [0, -1], [t.ner]: [0, 1] }[knapp];
   if (at) { f.val = halAt(f.val, ...at); ljud("klick"); }
-  if (knapp === t.skjut && f.t > 0.3) mullvadUpp(s);
+  if (knapp === t.skjut && f.t >= REGLER.mullvadVanta) mullvadUpp(s);
 }
 // Hoppa upp och landa på en ledig plats bredvid hålet, helst åt det håll man springer, så att man inte springer ner igen
 function mullvadUpp(s) {
@@ -825,6 +830,7 @@ function mullvadUpp(s) {
     if (plats(q.x, q.y, SR)) p = q;
   }
   p = p || ledigPlats(h.x - 200, h.x + 200);
+  const l2 = Math.hypot(p.x - h.x, p.y - h.y) || 1; s.hx = (p.x - h.x) / l2; s.hy = (p.y - h.y) / l2;      // titta bort från hålet, så att bollen inte ramlar ner
   s.x = h.x; s.y = h.y; kasta(s, p.x, p.y, 0.45); s.flyg.hojd = 70; damm(h.x, h.y, 18, ["#6b4226", "#8d5a3a"]); rop(h.x, h.y - 60, "Plopp!", "#ffe066");
 }
 
@@ -916,6 +922,18 @@ function uppdateraEldboll(dt) {
 function uppdateraBoll(dt) {
   boll.fri = Math.max(0, boll.fri - dt); boll.orord += dt;
   if (boll.flyg) return flyger(boll, dt);
+  // Bollen är med en mullvad: nere i hålet, eller i luften på väg upp
+  if (boll.buren) {
+    const s = boll.buren; boll.orord = 0;
+    if (alla.includes(s) && s.flyg) { const h = s.flyg.hal ? BANA.hal[s.flyg.val] : s; boll.x = h.x; boll.y = h.y; boll.z = s.z || 0; boll.forarTid = tid; return; }
+    boll.buren = null; boll.z = 0; boll.vx = boll.vy = 0;
+    if (alla.includes(s)) { boll.x = klamp(s.x + s.hx * 27, V + BR, HO - BR); boll.y = klamp(s.y + s.hy * 27, T + BR, N - BR); }
+  }
+  // Bollen rullade ner före mullvaden. Hoppar ingen efter börjar den om i mitten
+  if (boll.vantar) {
+    if ((boll.vantar.t -= dt) > 0 && alla.includes(boll.vantar.s)) return;
+    rop(boll.x, boll.y - 40, "Bollen ramlade i!", "#fff"); nyBoll(); return;
+  }
   if (boll.orord > 15) { damm(boll.x, boll.y, 10, ["#fff"]); nyBoll(); return; }
   const broms = Math.exp(-0.9 * dt); boll.vx *= broms; boll.vy *= broms;
   boll.x += boll.vx * dt; boll.y += boll.vy * dt;
@@ -953,7 +971,10 @@ function uppdateraBoll(dt) {
     if (boll.x > HO - BR) { boll.x = HO - BR; studsa([-1, 0], 0.7); }
   }
   // Snabba bollar flyger över hålen, långsamma ramlar i
-  if (!eld) for (const h of BANA.hal) if (avst(h, boll) < h.r - 6 && fart < 450) { rop(h.x, h.y - 40, "Bollen ramlade i!", "#fff"); ljud("halk"); nyBoll(); return; }
+  if (!eld) for (const [i, h] of BANA.hal.entries()) if (avst(h, boll) < h.r - 6 && fart < 450) {
+    const s = boll.forare;
+    if (s && tid - boll.forarTid < 0.3 && lag[s.lag].mullvad && lag[s.lag].styr === s && !demo) { boll.vantar = { s, hal: i, t: 0.7 }; boll.x = h.x; boll.y = h.y; boll.vx = boll.vy = 0; ljud("halk"); return; }
+    rop(h.x, h.y - 40, "Bollen ramlade i!", "#fff"); ljud("halk"); nyBoll(); return; }
   if (!eld) for (const k of katapulter) if (k.vila <= 0 && avst(k, boll) < 26) {
     k.vila = 3; k.anim = 0.5; const p = ledigPlats(k.x < MX ? 850 : 200, k.x < MX ? 1080 : 430, 220, 460); kasta(boll, p.x, p.y, 1.1); boll.agare = k.x < MX ? 0 : 1; return;
   }
@@ -1339,9 +1360,11 @@ function ritaMullvad(s) {
   c.strokeStyle = "#ffe066"; c.lineWidth = 7; c.beginPath(); c.arc(h.x, h.y, h.r + 10 + Math.sin(tid * 12) * 3, 0, 7); c.stroke();
   // Huvudet tittar upp ur hålet
   c.save(); c.beginPath(); c.rect(h.x - 40, h.y - 70, 80, 78); c.clip(); ritaGubbe(s.typ, s.lag, h.x, h.y + 24 + Math.sin(tid * 8) * 3, 1); c.restore();
+  if (boll.buren === s) { rund(h.x + 15, h.y + 7, 8.5, "#1c1c1c"); rund(h.x + 15, h.y + 7, 7.5, "#fff"); rund(h.x + 15, h.y + 7, 2.5, "#1c1c1c"); }
   const y = h.y < MY ? h.y + 58 + s.lag * 46 : h.y - 76 - s.lag * 46;      // texten hamnar alltid inne på planen
   text(s.namn + ": välj hål! " + Math.ceil(REGLER.mullvadSekunder - f.t), h.x, y, 18, "#ffe066");
-  text((s.lag ? "Enter" : "Mellanslag") + " = hoppa upp", h.x, y + 22, 15, farg);
+  if (f.t >= REGLER.mullvadVanta) text((s.lag ? "Enter" : "Mellanslag") + " = hoppa upp", h.x, y + 22, 15, farg);
+  else { ruta(h.x - 42, y + 16, 84, 12, 5, "#14213d"); ruta(h.x - 40, y + 18, Math.max(1, 80 * f.t / REGLER.mullvadVanta), 8, 3, farg); }
 }
 function ritaSpelare(s) {
   if (s.flyg?.hal) return ritaMullvad(s);
@@ -1551,9 +1574,9 @@ function rita() {
   // Det som är längst ner på planen ritas sist, så att det hamnar framför
   const saker = [...BANA.vaggar.map(v => [v.y + v.h, () => ritaVagg(v)]), ...byggen.map(b => [b.y + (b.typ === "mur" ? 32 : 10), () => ritaTorn(b)]), ...alla.filter(s => !s.flyg).map(s => [s.y, () => ritaSpelare(s)])];
   for (const l of [0, 1]) saker.push([malvakt(l).y, () => ritaMalvakt(l)]);
-  if (!boll.flyg) saker.push([boll.y - 4, ritaBoll]);
+  if (!boll.flyg && !boll.vantar && !boll.buren) saker.push([boll.y - 4, ritaBoll]);
   saker.sort((a, b) => a[0] - b[0]).forEach(s => s[1]());
-  skott.forEach(ritaSkott); alla.filter(s => s.flyg).forEach(ritaSpelare); if (boll.flyg) ritaBoll(); meteorer.forEach(ritaMeteor);
+  skott.forEach(ritaSkott); alla.filter(s => s.flyg).forEach(ritaSpelare); if (boll.flyg || boll.buren && !boll.buren.flyg?.hal) ritaBoll(); meteorer.forEach(ritaMeteor);
   ritaPanel(0); ritaPanel(1); ritaKlocka(); if (lage === "handel") ritaHandel(); effekter.forEach(ritaEffekt); c.restore();
   if (lage === "box") { c.save(); if (skak > 0 && !paus) c.translate(slump(-0.5, 0.5) * skak, slump(-0.5, 0.5) * skak); ritaBox(); c.restore(); }
   if (lage === "redo") text(lageTid < 0.9 ? "PERIOD " + period : "KÖR!", MX, 240, 90, "#ffe066");

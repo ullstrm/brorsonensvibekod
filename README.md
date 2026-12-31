@@ -69,7 +69,7 @@ Vill ni höra ett rop när meteorerna kommer? Spela in ett eget. Gör en mapp so
 - Har du inte varit på motståndarens planhalva på 10 sekunder får du en bomb på din egen sida. Driv och sparka den som bollen. En hård träff gör 1 skada på ett torn, och smällen gör 2 till. Torn tål 3. Bomben sprängs efter en slumpad tid och skadar alla som är nära, även dig.
 - Tre hårda skott eller sparkar förstör ett torn eller en mur.
 - Svart laser och hål dödar direkt. Röd laser tar 10 liv av 100.
-- Med ett mullvadskit (8 coins) överlever du ett hål. Du får 3 sekunder på dig att välja vilket hål du kommer upp ur: bläddra med dina springknappar och hoppa upp med skjutknappen. Kitet gäller spelaren du styr och går åt.
+- Med ett mullvadskit (8 coins) överlever du ett hål. Du får 3 sekunder på dig att välja vilket hål du kommer upp ur: bläddra med dina springknappar och hoppa upp med skjutknappen. Den första sekunden måste du vänta. Drev du bollen följer den med. Kitet gäller spelaren du styr och går åt.
 - Snabba bollar flyger över hålen. Långsamma ramlar i.
 - Katapulten kastar dig, eller bollen, till andra sidan.
 
