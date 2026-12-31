@@ -28,6 +28,7 @@
   dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 12px 0 0; text-align: left; font: 700 16px/1.5 Arial, sans-serif; }
   dt { background: #14213d; border-radius: 8px; padding: 0 10px; text-align: center; } dd { margin: 0; }
   button { font: inherit; font-size: 26px; border: 0; border-radius: 18px; padding: 12px 34px; background: #ffe066; color: #14213d; cursor: pointer; box-shadow: 0 5px 0 #b3541e; }
+  #ljudknapp { font-size: 16px; padding: 10px 20px; background: #2b3d6b; color: #fff; box-shadow: none; }
   :focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 </style>
 </head>
@@ -47,7 +48,8 @@
       <dl><dt>← ↑ ↓ →</dt><dd>spring</dd><dt>Enter</dt><dd>skjut eller tackla, håll in för hårdare skott</dd><dt>U och I</dt><dd>bläddra i affären</dd><dt>O</dt><dd>köp</dd><dt>P</dt><dd>byt spelare</dd><dt>L och K</dt><dd>boxningskit och meteorkit</dd></dl></section>
   </div>
   <button id="start">Starta matchen</button>
-  <p>Esc pausar spelet. M stänger av musiken, och sedan allt ljud.</p>
+  <p><button id="ljudknapp"></button></p>
+  <p>Esc pausar spelet. M eller knappen här ovanför stänger av musiken, och sedan allt ljud.</p>
 </div></div>
 <div id="vakna" hidden><h1>FOOTBALL FIGHT</h1><p>🎵 Tryck på en tangent eller klicka</p></div>
 <script>
@@ -353,7 +355,7 @@ addEventListener("keydown", e => {
   if (TANGENTER.some(t => Object.values(t).includes(knapp))) e.preventDefault();   // annars kan sidan scrolla
   if (e.repeat) return;
   nere.add(knapp);
-  if (knapp === "KeyM") { ljudLage = (ljudLage + 1) % 3; rop(MX, 210, ["Musik och ljud", "Bara ljud, ingen musik", "Helt tyst"][ljudLage], "#ffe066"); }
+  if (knapp === "KeyM") bytLjud();
   if (knapp === "Escape" && lage !== "meny" && lage !== "slut") { paus = !paus; return; }
   if (knapp === "KeyN" && (paus || lage === "slut")) return tillMeny();
   if (knapp === "Space" || knapp === "Enter") {
@@ -1166,6 +1168,19 @@ function ropaKawabonga() {
   ropFil.currentTime = 0; ropFil.play().catch(() => {});
 }
 
+// Knappen i menyn visar om ljudet fungerar, och gör samma sak som M
+function bytLjud() { ljudLage = (ljudLage + 1) % 3; rop(MX, 210, ["Musik och ljud", "Bara ljud, ingen musik", "Helt tyst"][ljudLage], "#ffe066"); ljud("coin"); }
+let varIgang = false;
+$("ljudknapp").addEventListener("click", () => { if (varIgang) bytLjud(); varIgang = !!ac && ac.state === "running"; });
+$("ljudknapp").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); });      // annars startar matchen
+function visaLjud() {
+  if (lage !== "meny") return;
+  const igang = !!ac && ac.state === "running", t = !igang ? "🔇 Inget ljud än. Klicka här!" : ["🎵 Musiken spelar", "🔈 Bara ljud, ingen musik", "🔇 Helt tyst"][ljudLage];
+  if ($("ljudknapp").textContent !== t) $("ljudknapp").textContent = t;
+  // Det klick som väcker ljudet ska inte stänga av musiken
+  if (!igang) varIgang = false; else if (!varIgang) setTimeout(() => { varIgang = true; }, 400);
+}
+
 // ---------- Musik ----------
 let nastaTon = 0, tonNr = 0, musikUt = null, brusBuf = null;
 function spelaTon(midi, t, langd, styrka, typ) {
@@ -1200,6 +1215,7 @@ function musikSteg(t, langd, lugn) {
   tonNr++;
 }
 function uppdateraMusik() {
+  visaLjud();
   if (!ac || ac.state !== "running" || ljudLage || paus || lage === "slut" || !MUSIK.styrka) return;
   if (!musikUt) {
     musikUt = ac.createGain(); musikUt.gain.value = MUSIK.styrka; musikUt.connect(ac.destination);
@@ -1207,7 +1223,7 @@ function uppdateraMusik() {
   }
   if (nastaTon < ac.currentTime) nastaTon = ac.currentTime + 0.05;
   while (nastaTon < ac.currentTime + 0.2) {
-    const lugn = lage === "handel" || lage === "meny", langd = 30 / (lugn ? MUSIK.taktAffaren : lage === "box" || lage === "spel" && periodTid < 10 ? MUSIK.taktSlutet : MUSIK.takt);
+    const lugn = lage === "handel", langd = 30 / (lugn ? MUSIK.taktAffaren : lage === "box" || lage === "spel" && periodTid < 10 ? MUSIK.taktSlutet : MUSIK.takt);
     musikSteg(nastaTon, langd, lugn); nastaTon += langd;
   }
 }
