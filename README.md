@@ -20,6 +20,7 @@ Det går också att ladda ner `index.html` och dubbelklicka på filen. Inget beh
 | Köp | 3 | O |
 | Byt spelare | 4 | P |
 | Boxas (kräver boxningskit) | E | L |
+| Skicka meteorer (kräver meteorkit) | Q | K |
 
 Esc pausar och M stänger av musiken, och sedan allt ljud.
 
@@ -40,6 +41,16 @@ Köp ett boxningskit i affären för 8 coins. Ställ dig nära en motståndare o
 - Man tål fem slag. Efter 15 sekunder vinner den som har flest hjärtan kvar. Är det lika tappar ingen liv.
 - Ni två styr alltid boxarna, även om datorn styrde figuren på planen.
 - Förloraren tappar 30 liv, och har den mindre kvar så dör den. Sedan fortsätter matchen precis där den var.
+
+## Meteorregn
+
+Köp ett meteorkit i affären för 6 coins. Tryck Q (röd) eller K (blå) under matchen, så regnar tio meteorer ner över motståndarna. Det drar 25 mana och kitet går åt. Har du för lite mana får du behålla kitet.
+
+Skuggorna på marken visar var meteorerna slår ner. Varje träff tar 12 liv. Ditt eget lag och tornen klarar sig.
+
+### Spela in ett eget Kawabonga
+
+Webbläsarens röst ropar när meteorerna kommer. Vill ni ropa själva? Gör en mapp som heter `ljud` bredvid `index.html` och lägg inspelningen där. Filen ska heta `kawabonga.mp3`, `kawabonga.m4a` eller `kawabonga.wav`. Ladda om sidan, så används den i stället.
 
 ## Bra att veta
 
