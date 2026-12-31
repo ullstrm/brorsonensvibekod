@@ -64,7 +64,7 @@ Vill ni höra ett rop när meteorerna kommer? Spela in ett eget. Gör en mapp so
 - Zonen närmast målet kan aldrig tas. En zon du blivit av med kan du ta tillbaka för 30 coins, men inte i samma paus som den blev köpt.
 - Den som driver bollen springer långsammare och långsammare. Skjut eller släpp bollen för att vila.
 - När någon i laget driver bollen springer hälften av medspelarna fram och gör sig fria. Vänd dig mot en av dem och skjut, så blir det en passning.
-- Är en motståndare nära och du skjuter utan boll gör du en glidtackling. Efteråt står du still en halv sekund, även om du missar, så motståndaren hinner springa undan.
+- Är en motståndare nära och du skjuter utan boll gör du en glidtackling. Efteråt ligger du kvar i knappt en sekund, även om du missar, så motståndaren hinner springa undan.
 - Torn har ammo. Mätaren ovanför visar hur mycket som är kvar. När den är slut försvinner tornet.
 - Har du inte varit på motståndarens planhalva på 10 sekunder får du en bomb på din egen sida. Driv och sparka den som bollen. En hård träff gör 1 skada på ett torn, och smällen gör 2 till. Torn tål 3. Bomben sprängs efter en slumpad tid och skadar alla som är nära, även dig.
 - Tre hårda skott eller sparkar förstör ett torn eller en mur.
