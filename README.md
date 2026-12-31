@@ -34,8 +34,10 @@ Varje lag har en målvakt som åker fram och tillbaka. Den är gratis, kan inte 
 
 - Alla lag börjar med en spelare. Datorn styr de spelare du köper, men du kan byta till dem.
 - Köpta spelare stannar i två perioder. Prickarna över namnet visar hur många som är kvar. Den sista spelaren i laget försvinner aldrig.
-- Torn, murar och bananskal hamnar framför din spelare, och bara på din egen del av planen.
-- Köp bygglov för att få bygga längre fram. De kostar 30, 40, 50 och 60 coins. I pausen visar en streckad linje hur långt du får bygga.
+- Torn, murar och bananskal hamnar framför din spelare, och bara i dina egna zoner.
+- Planen har åtta zoner, och bara den som äger en zon får bygga där. Från början äger varje lag de tre närmast sitt eget mål, och de två i mitten är lediga.
+- Köp bygglov i pausen för att ta nästa zon framåt. De kostar 30, 40, 50 och 60 coins. Äger motståndaren zonen rivs det som motståndaren byggt där.
+- Zonen närmast målet kan aldrig tas. En zon du blivit av med kan du ta tillbaka för 30 coins, men inte i samma paus som den blev köpt.
 - Den som driver bollen springer långsammare och långsammare. Skjut eller släpp bollen för att vila.
 - När någon i laget driver bollen springer hälften av medspelarna fram och gör sig fria. Vänd dig mot en av dem och skjut, så blir det en passning.
 - Torn har ammo. Mätaren ovanför visar hur mycket som är kvar. När den är slut försvinner tornet.

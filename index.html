@@ -115,14 +115,18 @@ const AFFAR = [
   { sort: "mur",    id: "mur",    pris: 3, namn: "Mur",       om: "stoppar bollen" },
   { sort: "banan",  id: "banan",  pris: 2, namn: "Bananskal", om: "motståndarna halkar" },
   { sort: "hjarta", id: "hjarta", pris: 4, namn: "Hjärta",    om: "ger din spelare 50 liv" },
-  { sort: "bygglov", id: "bygglov", namn: "Bygglov",          om: "bygg längre fram" },
+  { sort: "bygglov", id: "bygglov", namn: "Bygglov",          om: "" },
 ];
 
-// Bygglov. Talen är hur långt från sitt eget mål man får bygga.
-// Mittlinjen är på 600, så de tre sista byggloven räcker in på motståndarens sida.
-const BYGGLOV = {
-  start: 490,
-  steg: [{ pris: 30, till: 560 }, { pris: 40, till: 630 }, { pris: 50, till: 700 }, { pris: 60, till: 770 }],
+// Byggzonerna. Planen är 1200 lång. Talen är var varje zon börjar och slutar, från det röda målet.
+// Varje zon har högst en ägare, och bara ägaren får bygga där.
+// Zonen närmast varje mål kan motståndaren aldrig köpa.
+const ZONER = {
+  granser: [0, 250, 370, 490, 600, 710, 830, 950, 1200],
+  franBorjan: 3,             // så många zoner äger varje lag från början
+  pris: [30, 40, 50, 60],    // dyrare och dyrare ju längre fram man köper
+  prisTillbaka: 30,          // för att ta tillbaka en zon man ägde från början
+  skyddSekunder: 5,          // så länge kan torn inte skjuta på den som står kvar hemma när en period börjar
 };
 
 // Vakttornen. rackvidd = hur långt de når, vila = sekunder mellan skotten.
@@ -178,6 +182,7 @@ const klamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const slump = (a, b) => a + Math.random() * (b - a);
 
 const RUTA = 20, KOL = (HO - V) / RUTA, RAD = (N - T) / RUTA;
+const ANTAL = ZONER.granser.length - 1;
 const spegla = {
   vaggar: v => ({ ...v, x: B - v.x - v.b, y: 2 * MY - v.y - v.h }),
   lasrar: l => ({ ...l, x1: B - l.x1, x2: B - l.x2, y1: 2 * MY - l.y1, y2: 2 * MY - l.y2 }),
@@ -194,7 +199,7 @@ addEventListener("resize", anpassa); anpassa();
 
 // lage: "meny", "redo", "spel", "mal", "handel", "slut"
 let lage = "meny", lageTid = 0, tid = 0, paus = false, ljudLage = 0, demo = false;
-let lag, alla, boll, coins, bananer, byggen, skott, effekter, katapulter, coinTid, bananTid, period, periodTid, bomber, bombTid, skak = 0, senasteMal = 0, vinnare = -1, orsak = "";
+let lag, alla, boll, coins, bananer, byggen, skott, effekter, katapulter, coinTid, bananTid, period, periodTid, bomber, bombTid, zoner, skak = 0, senasteMal = 0, vinnare = -1, orsak = "";
 const nere = new Set();
 const namn = [["Röding", "Tomaten"], ["Blåbär", "Smurfen"]];
 
@@ -215,7 +220,8 @@ function nyMatch() {
   alla = []; coins = []; byggen = []; skott = []; effekter = []; coinTid = 0; bananTid = 0; stadaBomber(); period = 0; periodTid = REGLER.periodSekunder; paus = false; vinnare = -1;
   bananer = BANA.bananskal.map(b => ({ ...b, lag: -1 }));
   katapulter = BANA.katapulter.map(k => ({ ...k, vila: 0, anim: 0 }));
-  lag = [0, 1].map(i => ({ coins: REGLER.coinsFranBorjan, val: 0, poang: 0, bygglov: 0, styr: null }));
+  lag = [0, 1].map(i => ({ coins: REGLER.coinsFranBorjan, val: 0, poang: 0, styr: null }));
+  zoner = Array.from({ length: ANTAL }, (_, z) => ({ agare: z < ZONER.franBorjan ? 0 : z >= ANTAL - ZONER.franBorjan ? 1 : -1, last: false }));
   lag.forEach((l, i) => { l.styr = nySpelare(i, "egen"); });
   nyBoll(); nyBana();
 }
@@ -275,6 +281,7 @@ function nyPeriod() {
 }
 function oppnaAffaren() {
   nyBoll(); stadaBomber(); skott = []; bytLage("handel"); ljud("vissla");
+  for (const z of zoner) z.last = false;
   for (const s of alla) { s.halk = s.stum = s.gift = s.redo = s.driv = 0; s.harBoll = false; s.fri = null; s.mal = s.vag = null; s.tank = 0; }
   if (!period) return;
   nyBana(); for (const v of BANA.vaggar) damm(v.x + v.b / 2, v.y + v.h / 2, 10, ["#d9c7a0", "#fff"]);
@@ -337,10 +344,30 @@ function byt(l) {
 
 // ---------- Affären ----------
 function vara(i, l) { const v = AFFAR[i]; return v.namn || (v.id === "extra" ? namn[l][1] : SPELARE[v.id].namn); }
-const pris = (v, l) => v.sort === "bygglov" ? BYGGLOV.steg[lag[l].bygglov]?.pris ?? Infinity : v.pris;
-// Hur långt fram får laget bygga? n = antal bygglov
-const byggLangd = n => n ? BYGGLOV.steg[n - 1].till : BYGGLOV.start;
-const byggGrans = (l, n = lag[l].bygglov) => l ? HO - byggLangd(n) : V + byggLangd(n);
+// Nästa zon som laget kan köpa, räknat från det egna målet. -1 = det finns ingen kvar.
+function nastaZon(l) {
+  for (let i = 0; i < ANTAL - 1; i++) { const z = l ? ANTAL - 1 - i : i; if (zoner[z].agare !== l) return z; }
+  return -1;
+}
+function zonPris(l) {
+  const z = nastaZon(l); if (z < 0) return Infinity;
+  const fram = (l ? ANTAL - 1 - z : z) - ZONER.franBorjan;
+  return fram < 0 ? ZONER.prisTillbaka : ZONER.pris[Math.min(fram, ZONER.pris.length - 1)];
+}
+const zonVid = x => { for (let z = 0; z < ANTAL; z++) if (x - V < ZONER.granser[z + 1]) return z; return ANTAL - 1; };
+function taZon(l, z) {
+  const forra = zoner[z].agare, x = V + (ZONER.granser[z] + ZONER.granser[z + 1]) / 2;
+  zoner[z] = { agare: l, last: true };
+  // Motståndarens byggen i zonen rivs
+  const rivs = o => o.lag === 1 - l && zonVid(o.x) === z;
+  for (const b of byggen.filter(rivs)) { damm(b.x, b.y, 14, ["#d9c7a0", "#8d99ae"]); rop(b.x, b.y - 30, "Rivet!", "#fff"); }
+  byggen = byggen.filter(b => !rivs(b)); bananer = bananer.filter(b => !rivs(b));
+  rop(x, 230, forra === 1 - l ? LAG[l].namn + " tog zonen!" : "Ny zon!", "#ffe066");
+  for (let y = T + 20; y < N; y += 40) damm(x, y, 3, [LAG[l].farg, "#fff"]);
+}
+const pris = (v, l) => v.sort === "bygglov" ? zonPris(l) : v.pris;
+// När en period börjar kan tornen inte skjuta på den som står kvar i sin hemzon
+const skyddad = s => periodTid > REGLER.periodSekunder - ZONER.skyddSekunder && zonVid(s.x) === (s.lag ? ANTAL - 1 : 0);
 function plats(x, y, r) {      // är det ledigt här?
   return x > V + r && x < HO - r && y > T + r && y < N - r
     && BANA.hal.every(h => avst(h, { x, y }) > h.r + r + 8)
@@ -358,22 +385,22 @@ function kop(l) {
   const nej = t => { rop(s.x, s.y - 50, t, "#fff"); ljud("nej"); };
   if (lage !== "handel") return nej("Affären är stängd!");
   const kostar = pris(v, l);
-  if (kostar === Infinity) return nej("Du har alla bygglov!");
+  if (kostar === Infinity) return nej("Du har alla zoner!");
+  if (v.sort === "bygglov" && zoner[nastaZon(l)].last) return nej("Nyss köpt! Vänta till nästa paus.");
   if (lag[l].coins < kostar) return nej("För få coins!");
   if (v.sort === "spelare") {
     if (iLaget(l).length >= REGLER.mestSpelarePerLag) return nej("Laget är fullt!");
     if (iLaget(l).some(a => a.id === v.id)) return nej("Finns redan i laget!");
     const ny = nySpelare(l, v.id); rop(ny.x, ny.y - 50, ny.namn + " stannar " + ny.kvar + " perioder!", "#ffe066");
   } else if (v.sort === "bygglov") {
-    lag[l].bygglov++; rop(byggGrans(l), 230, "Nu får du bygga ända hit!", "#ffe066");
-    for (let y = T + 20; y < N; y += 40) damm(byggGrans(l), y, 3, [LAG[l].farg, "#fff"]);
+    taZon(l, nastaZon(l));
   } else if (v.sort === "hjarta") {
     if (s.liv >= REGLER.liv) return nej("Du har redan fullt med liv!");
     s.liv = Math.min(REGLER.liv, s.liv + 50); s.gift = 0; rop(s.x, s.y - 50, "+50 liv", "#ff8fa3");
   } else {
     if (s.flyg) return;
     const x = s.x + s.hx * 48, y = s.y + s.hy * 48, r = v.sort === "torn" ? TR : v.sort === "mur" ? 32 : 10;
-    if (l ? x < byggGrans(l) : x > byggGrans(l)) return nej(lag[l].bygglov < BYGGLOV.steg.length ? "Köp bygglov för att bygga här!" : "Så långt fram får du inte bygga!");
+    if (zoner[zonVid(x)].agare !== l) return nej(zoner[zonVid(x)].agare < 0 ? "Köp bygglov för att bygga här!" : "Det här är motståndarens zon!");
     if (Math.hypot(x - MX, y - MY) < 85) return nej("Inte där bollen startar!");
     if (Math.abs(y - MY) < MAL + 35 && (l ? x > HO - 110 : x < V + 110)) return nej("Inte framför målet!");
     if (!plats(x, y, r)) return nej("Får inte plats här!");
@@ -762,7 +789,7 @@ function uppdateraTorn(b, dt) {
   b.traff = Math.max(0, b.traff - dt); b.vila -= dt;
   if (b.typ === "mur" || b.vila > 0) return;
   const t = TORN[b.typ];
-  const a = alla.filter(s => s.lag !== b.lag && !s.flyg && avst(s, b) < t.rackvidd).sort((p, q) => avst(p, b) - avst(q, b)).find(s => serVarandra(b, s));
+  const a = alla.filter(s => s.lag !== b.lag && !s.flyg && !skyddad(s) && avst(s, b) < t.rackvidd).sort((p, q) => avst(p, b) - avst(q, b)).find(s => serVarandra(b, s));
   if (!a) { b.vila = 0.1; return; }
   b.vila = t.vila; b.ammo--;
   if (b.ammo <= 0) { byggen.splice(byggen.indexOf(b), 1); rop(b.x, b.y - 50, "Slut på ammo!", "#fff"); damm(b.x, b.y - 10, 16, [t.farg, "#fff"]); }
@@ -779,7 +806,7 @@ function uppdateraSkott(dt) {
   for (const k of skott) {
     k.x += k.vx * dt; k.y += k.vy * dt; k.liv -= dt;
     if (v.some(q => k.x > q.x && k.x < q.x + q.b && k.y > q.y && k.y < q.y + q.h)) k.liv = 0;
-    const s = k.liv > 0 && alla.find(a => a.lag !== k.lag && !a.flyg && avst(a, k) < SR + 6);
+    const s = k.liv > 0 && alla.find(a => a.lag !== k.lag && !a.flyg && !skyddad(a) && avst(a, k) < SR + 6);
     if (!s) continue;
     k.liv = 0;
     if (k.typ === "vatten") { s.vx += k.vx * 0.22; s.vy += k.vy * 0.22; }
@@ -1003,6 +1030,7 @@ function ritaSpelare(s) {
   c.save(); c.translate(s.x, s.y - z);
   if (s.halk > 0 || s.flyg) { c.translate(0, -10); c.rotate(tid * (s.flyg ? 12 : 16)); c.translate(0, 10); }
   ritaGubbe(s.typ, s.lag, 0, 0, 1, { steg: s.steg, hx: s.hx, spark: s.spark, fart: Math.hypot(s.vx, s.vy), yr: s.stum > 0 || s.halk > 0 }); c.restore();
+  if (lage === "spel" && skyddad(s)) { c.strokeStyle = `rgba(160,220,255,${0.5 + 0.4 * Math.sin(tid * 10)})`; c.lineWidth = 4; c.beginPath(); c.ellipse(s.x, s.y - 16, 30, 40, 0, 0, 7); c.stroke(); }
   // Svettdroppar när man är trött
   if (s.driv > REGLER.drivaSekunder * 0.5) for (const q of [-1, 1]) { const f = (tid * 2 + q * 0.25 + 1) % 1; oval(s.x + q * (15 + f * 9), s.y - 38 - z + f * f * 16, 2.5, 4, "#9be7ff"); }
   const bomb = styr && lage === "spel" && bombVidFoten(s), m = bomb && bombMal(s, bomb);
@@ -1055,7 +1083,7 @@ function ritaPanel(l) {
   // Nederst: affären
   const pil = l ? ["U", "I", "O", "P"] : ["1", "2", "3", "4"], rad = `${vara(L.val, l)}: ${v.om}${t ? `, ${REGLER.koptSpelarePerioder} perioder` : ""}`;
   let tx = x + 4; if (t?.flagga) { ritaFlagga(t.flagga, x + 2, 619); tx = x + 32; }
-  const rad2 = v.sort === "bygglov" ? L.bygglov < BYGGLOV.steg.length ? `Bygglov ${L.bygglov + 1} av ${BYGGLOV.steg.length}: ${v.om}` : "Du har alla bygglov!" : v.sort === "torn" ? `${rad}, ${TORN[v.id].ammo} skott` : rad;
+  const z = nastaZon(l), rad2 = v.sort === "bygglov" ? "Bygglov: " + (z < 0 ? "du har alla zoner!" : (l ? z >= ANTAL - ZONER.franBorjan : z < ZONER.franBorjan) ? "ta tillbaka din zon" : zoner[z].agare < 0 ? "köp en ledig zon" : "ta en zon från " + LAG[1 - l].namn) : v.sort === "torn" ? `${rad}, ${TORN[v.id].ammo} skott` : rad;
   const hjalp = `${pil[0]} ${pil[1]} bläddra   ${pil[2]} köp   ${pil[3]} byt`;
   text(hjalp, x + b, 627, 13, "#ffe066", "right", false);
   // Är texten för lång trycks den ihop, så att den aldrig går över tangenterna
@@ -1081,16 +1109,23 @@ function ritaKlocka() {
   text(lage === "handel" ? "affären" : "period " + period, MX, 53, 13, "#fff", "center", false);
   ruta(MX - 95, 67, 190, 22, 11, "#14213d"); text("Nästa mål: " + malVarde() + " coins", MX, 78, 14, "#ffe066", "center", false);
 }
-// I pausen syns var varje lag får bygga. Har man valt bygglov i affären syns även nästa gräns.
-function ritaByggGrans(l) {
-  const x = byggGrans(l), kant = l ? HO : V, y = l ? N - 14 : T + 14;
-  c.globalAlpha = 0.16; c.fillStyle = LAG[l].farg; c.fillRect(Math.min(x, kant), T, Math.abs(x - kant), N - T); c.globalAlpha = 1;
-  c.setLineDash([14, 12]); linje(x, T + 6, x, N - 6, 5, LAG[l].farg);
-  if (AFFAR[lag[l].val].sort === "bygglov" && lag[l].bygglov < BYGGLOV.steg.length) {
-    const n = byggGrans(l, lag[l].bygglov + 1); c.globalAlpha = 0.6 + 0.4 * Math.sin(tid * 6); linje(n, T + 6, n, N - 6, 5, "#ffe066"); c.globalAlpha = 1;
+// Zonerna: i pausen är varje zon färgad efter ägaren. Har man valt bygglov i affären blinkar nästa zon.
+const zonX = z => V + ZONER.granser[z];
+function ritaZoner() {
+  c.setLineDash([14, 12]); for (let z = 1; z < ANTAL; z++) linje(zonX(z), T + 6, zonX(z), N - 6, 3, "#ffffff90"); c.setLineDash([]);
+  for (let z = 0; z < ANTAL; z++) {
+    const x = zonX(z), b = zonX(z + 1) - x, a = zoner[z].agare, m = x + b / 2;
+    if (a >= 0) { c.globalAlpha = 0.24; c.fillStyle = LAG[a].farg; c.fillRect(x, T, b, N - T); c.globalAlpha = 1; }
+    if (z === 0 || z === ANTAL - 1) text("Kan inte tas", m, N - 14, 14); else if (a < 0) text("Ledig", m, N - 14, 14);
+    const vill = [0, 1].filter(l => AFFAR[lag[l].val].sort === "bygglov" && nastaZon(l) === z);
+    if (vill.length) {
+      c.globalAlpha = 0.2 + 0.15 * Math.sin(tid * 6); c.fillStyle = "#ffe066"; c.fillRect(x, T, b, N - T); c.globalAlpha = 1;
+      vill.forEach((l, i) => text(zoner[z].last ? "Nyss köpt" : zonPris(l) + " coins", m, N - 36 - i * 24, 17, l ? "#a9cdff" : "#ffb3b8"));
+    }
   }
-  c.setLineDash([]); text("Bygg här", (x + kant) / 2, y, 14, "#fff");
 }
+// Under spelet visar en rand längst ner vem som äger varje zon
+function ritaZonRand() { for (let z = 0; z < ANTAL; z++) { const a = zoner[z].agare; ruta(zonX(z) + 2, N + 3, zonX(z + 1) - zonX(z) - 4, 7, 3, a < 0 ? "#00000050" : LAG[a].farg); } }
 function ritaHandel() {
   ruta(MX - 270, 94, 540, 78, 16, "#14213de0");
   text("AFFÄREN ÄR ÖPPEN!", MX, 116, 28, "#ffe066", "center", false);
@@ -1107,7 +1142,8 @@ function rita() {
   if (skak > 0 && !paus) c.translate(slump(-0.5, 0.5) * skak, slump(-0.5, 0.5) * skak);
   ritaPlan();
   if (lage === "handel") for (const l of [0, 1]) { c.globalAlpha = 0.45 + 0.2 * Math.sin(tid * 5); ruta(l ? HO - 50 : 4, MY - MAL, 86, MAL * 2, 8, "#ffe066"); c.globalAlpha = 1; }
-  if (lage === "handel") [0, 1].forEach(ritaByggGrans);
+  if (lage === "handel") ritaZoner();
+  ritaZonRand();
   BANA.lasrar.forEach(ritaLaser); katapulter.forEach(ritaKatapult);
   for (const b of bananer) { if (b.lag >= 0) { c.strokeStyle = LAG[b.lag].farg; c.lineWidth = 3; c.beginPath(); c.arc(b.x, b.y, 15, 0, 7); c.stroke(); } emoji("🍌", b.x, b.y, 24); }
   for (const m of coins) { oval(m.x, m.y + 12, 8, 3, "#00000040"); ritaCoin(m.x, m.y + Math.sin(tid * 4 + m.x) * 2, 10, tid * 3 + m.x); }
