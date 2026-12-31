@@ -98,6 +98,12 @@ const REGLER = {
   boxHjartan: 5,             // så många slag tål man
   boxSkada: 30,              // så mycket liv tappar förloraren, och har man mindre kvar så dör man
   boxBlockSekunder: 1.2,     // så länge orkar man blocka i taget
+  // Portaler är en trollformel. Första trycket ställer ut den blå, nästa den orangea, och då är den förbrukad.
+  // Det som åker in i den ena kommer ut ur den andra
+  portalMana: 25,            // dras en gång, när man ställer ut den blå
+  portalPerioder: 3,         // så många perioder står ett par kvar
+  portalStorlek: 26,
+  portalAvstand: 120,        // så långt måste det minst vara mellan den blå och den orangea
   mullvadVanta: 1,           // så länge måste man vänta nere i hålet innan man får hoppa upp
   mullvadSekunder: 3,        // så länge får man välja hål om man har ett mullvadskit
   // Trollformler köps i affären och räcker en gång. Man kan bara ha en åt gången.
@@ -166,6 +172,7 @@ const AFFAR = [
   { sort: "mullvad", id: "mullvad", pris: 8, namn: "Mullvadskit", om: "överlev ett hål, välj var du kommer upp" },
   { sort: "spell",  id: "meteor", pris: 6, namn: "Meteorregn", om: "trollformel, meteorer över motståndarna", tecken: "☄️", mana: REGLER.meteorMana },
   { sort: "spell",  id: "boom",   pris: 8, namn: "Sonic Boom", om: "trollformel, puttar allt och skadar byggen", tecken: "💥", mana: REGLER.boomMana },
+  { sort: "spell",  id: "portal", pris: 10, namn: "Portaler", om: "trollformel, in i den ena och ut ur den andra", tecken: "🌀", mana: REGLER.portalMana },
   { sort: "bygglov", id: "bygglov", namn: "Bygglov",          om: "" },
 ];
 
@@ -255,7 +262,7 @@ addEventListener("resize", anpassa); anpassa();
 
 // lage: "meny", "redo", "spel", "box", "mal", "handel", "slut"
 let lage = "meny", lageTid = 0, tid = 0, paus = false, ljudLage = 0, demo = false;
-let lag, alla, boll, coins, bananer, byggen, skott, effekter, katapulter, coinTid, bananTid, period, periodTid, bomber, bombTid, flaskor, flaskTid, zoner, meteorer, vagor, box = null, skak = 0, senasteMal = 0, vinnare = -1, orsak = "";
+let lag, alla, boll, coins, bananer, byggen, skott, effekter, katapulter, coinTid, bananTid, period, periodTid, bomber, bombTid, flaskor, flaskTid, zoner, portaler, meteorer, vagor, box = null, skak = 0, senasteMal = 0, vinnare = -1, orsak = "";
 const nere = new Set();
 const namn = [["Röding", "Tomaten"], ["Blåbär", "Smurfen"]];
 
@@ -267,13 +274,14 @@ function nySpelare(l, id) {
 }
 function hem(s, i) {
   s.x = s.lag ? B - 150 - (i % 2) * 50 : 150 + (i % 2) * 50; s.y = MY + [0, -70, 70, -35, 35][i % 5];
+  s.iPortal = true;      // man åker inte iväg direkt om man börjar på en portal
   s.vx = s.vy = 0; s.hx = s.lag ? -1 : 1; s.hy = 0; s.flyg = null; s.halk = s.stum = 0; s.mal = s.vag = null;
 }
 function stadaBomber() { meteorer = []; vagor = []; flaskor = []; flaskTid = 0; bomber = []; bombTid = [0, 0]; }
 function nyBoll() { boll = { x: MX, y: MY, vx: 0, vy: 0, snurr: 0, flyg: null, agare: -1, fri: 0, orord: 0, forare: null, forarTid: -9, passTill: null, buren: null, vantar: null, eld: 0, brant: [] }; }
 function bytLage(l) { lage = l; lageTid = 0; for (const q of lag) q.ladd = null; }
 function nyMatch() {
-  alla = []; coins = []; byggen = []; skott = []; effekter = []; coinTid = 0; bananTid = 0; stadaBomber(); period = 0; periodTid = REGLER.periodSekunder; paus = false; vinnare = -1;
+  alla = []; coins = []; byggen = []; portaler = []; skott = []; effekter = []; coinTid = 0; bananTid = 0; stadaBomber(); period = 0; periodTid = REGLER.periodSekunder; paus = false; vinnare = -1;
   bananer = BANA.bananskal.map(b => ({ ...b, lag: -1 }));
   katapulter = BANA.katapulter.map(k => ({ ...k, vila: 0, anim: 0 }));
   lag = [0, 1].map(i => ({ coins: REGLER.coinsFranBorjan, val: 0, poang: 0, ladd: null, mana: REGLER.manaFranBorjan, kit: false, mullvad: false, spell: null, styr: null }));
@@ -285,7 +293,7 @@ function nyMatch() {
 function slumpaHal(hemma) {
   if (!REGLER.slumpaHal) return fastaHal;
   const r = REGLER.halStorlek, hal = [], undvik = [...hemma.flatMap(h => [[h, 50], [{ x: B - h.x, y: h.y }, 50]]), ...katapulter.map(k => [k, 56]), [{ x: MX, y: MY }, 90],
-    ...byggen.map(b => [b, b.typ === "mur" ? 60 : TR + 24]), ...bananer.filter(b => b.lag >= 0).map(b => [b, 26])];
+    ...byggen.map(b => [b, b.typ === "mur" ? 60 : TR + 24]), ...bananer.filter(b => b.lag >= 0).map(b => [b, 26]), ...portaler.map(p => [p, REGLER.portalStorlek + 24])];
   const ledigt = h => undvik.every(([o, d]) => avst(o, h) > r + d) && hal.every(q => avst(q, h) > r * 2 + 70);
   for (let n = 0; n < REGLER.halPerSida; n++) for (let i = 0; i < 60; i++) {
     const h = { x: slump(230, MX), y: slump(T + r + 18, N - r - 18), r }, q = { x: B - h.x, y: 2 * MY - h.y, r };
@@ -297,7 +305,7 @@ function slumpaHal(hemma) {
 function nyBana() {
   const hemma = [0, 1, 2, 3, 4].map(i => ({ x: 150 + (i % 2) * 50, y: MY + [0, -70, 70, -35, 35][i] }));
   const fasta = [...katapulter.map(k => [k, 56]), ...hemma.map(h => [h, 50]), [{ x: MX, y: MY }, 90],
-    ...byggen.map(b => [b, b.typ === "mur" ? 60 : TR + 24]), ...bananer.filter(b => b.lag >= 0).map(b => [b, 26]), ...alla.map(a => [a, 36])];
+    ...byggen.map(b => [b, b.typ === "mur" ? 60 : TR + 24]), ...bananer.filter(b => b.lag >= 0).map(b => [b, 26]), ...portaler.map(p => [p, REGLER.portalStorlek + 24]), ...alla.map(a => [a, 36])];
   let saker = fasta; const fritt = (l, extra) => saker.every(([o, d]) => tillLinje(o.x, o.y, l) > d + extra);
   const isar = (l, m) => { for (let t = 0; t <= 1; t += 0.1) if (tillLinje(l.x1 + (l.x2 - l.x1) * t, l.y1 + (l.y2 - l.y1) * t, m) < 48) return false; return true; };
   for (let forsok = 0; forsok < 40; forsok++) {
@@ -351,9 +359,12 @@ function nyPeriod() {
 function oppnaAffaren() {
   nyBoll(); stadaBomber(); skott = []; bytLage("handel"); ljud("vissla");
   for (const z of zoner) z.last = false;
-  for (const b of byggen) b.vx = b.vy = 0;
+  for (const b of [...byggen, ...portaler]) b.vx = b.vy = 0;
   for (const s of alla) { if (s.flyg?.hal) { Object.assign(s, { x: BANA.hal[s.flyg.val].x, y: BANA.hal[s.flyg.val].y, flyg: null }); } s.halk = s.stum = s.gift = s.redo = s.driv = s.glid = s.stopp = 0; s.harBoll = false; s.fri = null; s.mal = s.vag = null; s.tank = 0; }
   if (!period) return;
+  // Ett färdigt portalpar försvinner efter ett tag. En ensam blå får vänta på sin orangea
+  for (const p of portaler) if (portaler.filter(q => q.lag === p.lag).length > 1 && --p.kvar <= 0) damm(p.x, p.y, 16, ["#4cc9f0", "#ff9f1c"]);
+  portaler = portaler.filter(p => p.kvar > 0);
   nyBana(); for (const v of BANA.vaggar) damm(v.x + v.b / 2, v.y + v.h / 2, 10, ["#d9c7a0", "#fff"]);
   for (const s of [...alla]) {
     s.kvar = Math.max(0, s.kvar - 1);
@@ -458,6 +469,7 @@ function taZon(l, z) {
   rop(x, 230, forra === 1 - l ? LAG[l].namn + " tog zonen!" : "Ny zon!", "#ffe066");
   for (let y = T + 20; y < N; y += 40) damm(x, y, 3, [LAG[l].farg, "#fff"]);
 }
+const minaPortaler = l => portaler.filter(p => p.lag === l);
 const pris = (v, l) => v.sort === "bygglov" ? zonPris(l) : v.pris;
 // När en period börjar kan tornen inte skjuta på den som står kvar i sin hemzon
 const skyddad = s => periodTid > REGLER.periodSekunder - ZONER.skyddSekunder && zonVid(s.x) === (s.lag ? ANTAL - 1 : 0);
@@ -467,6 +479,7 @@ function plats(x, y, r) {      // är det ledigt här?
     && vaggar().every(v => Math.hypot(x - klamp(x, v.x, v.x + v.b), y - klamp(y, v.y, v.y + v.h)) > r + 3)
     && BANA.lasrar.every(q => tillLinje(x, y, q) > r + 6)
     && katapulter.every(k => avst(k, { x, y }) > r + 30)
+    && portaler.every(p => avst(p, { x, y }) > r + REGLER.portalStorlek + 4)
     && byggen.every(b => b.typ === "mur" || avst(b, { x, y }) > r + TR + 3);
 }
 function ledigPlats(x1, x2, y1 = T, y2 = N) {
@@ -493,7 +506,8 @@ function kop(l) {
     lag[l].kit = true; rop(s.x, s.y - 50, "Tryck " + TANGENTER[l].box.slice(-1) + " nära en motståndare!", "#ffe066");
   } else if (v.sort === "spell") {
     if (lag[l].spell) return nej(lag[l].spell === v ? "Du har redan " + v.namn + "!" : "Du har redan en trollformel!");
-    lag[l].spell = v; rop(s.x, s.y - 50, "Tryck " + TANGENTER[l].spell.slice(-1) + " i matchen!", "#ffe066");
+    if (v.id === "portal" && minaPortaler(l).length) return nej("Du har redan portaler på planen!");
+    lag[l].spell = v; rop(s.x, s.y - 50, "Tryck " + TANGENTER[l].spell.slice(-1) + (v.id === "portal" ? " för att ställa ut den blå!" : " i matchen!"), "#ffe066");
   } else if (v.sort === "mullvad") {
     if (lag[l].mullvad) return nej("Du har redan ett mullvadskit!");
     lag[l].mullvad = true; rop(s.x, s.y - 50, "Nu överlever du ett hål!", "#ffe066");
@@ -640,7 +654,7 @@ function bombPlats(s, l) {
 }
 function rullaBomb(b, dt) {
   b.fri = Math.max(0, b.fri - dt);
-  const broms = Math.exp(-0.9 * dt); b.vx *= broms; b.vy *= broms; b.x += b.vx * dt; b.y += b.vy * dt;
+  const broms = Math.exp(-0.9 * dt); b.vx *= broms; b.vy *= broms; b.x += b.vx * dt; b.y += b.vy * dt; genomPortal(b, REGLER.portalStorlek);
   const fart = Math.hypot(b.vx, b.vy); b.snurr += fart * dt * 0.03;
   // Man kan driva bomben precis som bollen, och blir lika trött av det
   const s = [lag[0].styr, lag[1].styr].filter(q => q && !q.flyg && q.halk <= 0 && q.stum <= 0).sort((p, q) => avst(p, b) - avst(q, b))[0];
@@ -694,12 +708,26 @@ function slaBygge(b) {
 
 // ---------- Trollformler ----------
 function kastaSpell(l) {
-  const L = lag[l], s = L.styr, v = L.spell; if (!s || lage !== "spel") return;
+  const L = lag[l], s = L.styr, v = L.spell; if (!s) return;
+  if (v?.id === "portal") return stallUtPortal(l);        // går även i pausen
+  if (lage !== "spel") return;
   if (!v || L.mana < v.mana) { rop(s.x, s.y - 50, v ? "För lite mana!" : "Köp en trollformel först!", "#fff"); ljud("nej"); return; }
   L.spell = null; L.mana -= v.mana;
   if (v.id === "meteor") skickaMeteorer(l); else sonicBoom(s);
 }
 const skrik = (t, farg) => effekter.push({ sort: "skrik", x: MX, y: 220, t, farg, liv: 1.5, max: 1.5 });
+function stallUtPortal(l) {
+  const L = lag[l], s = L.styr, mina = minaPortaler(l), x = s.x + s.hx * 52, y = s.y + s.hy * 52, nej = t => { rop(s.x, s.y - 50, t, "#fff"); ljud("nej"); };
+  if (s.flyg) return;
+  if (!mina.length && L.mana < REGLER.portalMana) return nej("För lite mana!");
+  if (Math.hypot(x - MX, y - MY) < 85) return nej("Inte där bollen startar!");
+  if (Math.abs(y - MY) < MAL + 35 && (x > HO - 110 || x < V + 110)) return nej("Inte framför målet!");
+  if (mina.length && avst(mina[0], { x, y }) < REGLER.portalAvstand) return nej("Längre bort från den blå!");
+  if (!plats(x, y, REGLER.portalStorlek)) return nej("Får inte plats här!");
+  portaler.push({ x, y, lag: l, orange: mina.length > 0, kvar: REGLER.portalPerioder }); ljud("portal"); damm(x, y, 14, [mina.length ? "#ff9f1c" : "#4cc9f0", "#fff"]);
+  if (mina.length) { L.spell = null; rop(x, y - 40, "Portalerna är klara!", "#ffe066"); }
+  else { L.mana -= REGLER.portalMana; rop(x, y - 40, "Tryck " + TANGENTER[l].spell.slice(-1) + " igen för den orangea!", "#ffe066"); }
+}
 // Tryckvågen växer utåt, och allt den når puttas bort från mitten
 function sonicBoom(s) {
   vagor.push({ x: s.x, y: s.y, r: 0, lag: s.lag, traffat: new Set([s]) }); skak = 18; ljud("boom"); skrik("SONIC BOOM!", "#9be7ff");
@@ -712,7 +740,7 @@ function uppdateraVagor(dt) {
     for (const a of alla) if (!a.flyg && nytt(a)) { putta(a, 1); a.stum = Math.max(a.stum, 0.45); }
     if (!boll.flyg && !boll.buren && !boll.vantar && boll.eld <= 0 && nytt(boll)) { putta(boll, 1.1); boll.agare = v.lag; boll.fri = 0.3; boll.orord = 0; boll.forare = boll.passTill = null; }
     for (const b of bomber) if (nytt(b)) { putta(b, 1); b.lag = v.lag; b.fri = 0.3; }
-    for (const o of [...coins, ...flaskor, ...bananer]) if (nytt(o)) putta(o, 0.8);
+    for (const o of [...coins, ...flaskor, ...bananer, ...portaler]) if (nytt(o)) putta(o, 0.8);
     for (const b of [...byggen]) if (b.lag !== v.lag && nytt(b)) {
       const n = avst(b, v) < REGLER.boomRackvidd / 2 ? REGLER.boomSkadaNara : REGLER.boomSkadaLangt;
       b.liv -= n; b.traff = 0.3; ljud("smack"); damm(b.x, b.y, 12, ["#9be7ff", "#d9c7a0", "#8d99ae"]);
@@ -720,6 +748,11 @@ function uppdateraVagor(dt) {
     }
   }
   vagor = vagor.filter(v => v.r < REGLER.boomRackvidd);
+  // Portalerna glider också, men går aldrig sönder: de stannar vid hål, murar och allt annat
+  for (const p of portaler) if (p.vx || p.vy) {
+    const x = p.x + p.vx * dt, y = p.y + p.vy * dt, m = Math.exp(-4 * dt), nu = luft(p, p.x, p.y), sen = luft(p, x, y);
+    if (Math.hypot(p.vx, p.vy) < 15 || sen.some((q, i) => q < 0 && q < nu[i])) p.vx = p.vy = 0; else { p.x = x; p.y = y; p.vx *= m; p.vy *= m; }
+  }
   // Coins, flaskor och bananskal glider en bit, och stannar vid allt som är i vägen
   for (const o of [...coins, ...flaskor, ...bananer]) if (o.vx || o.vy) {
     const x = o.x + o.vx * dt, y = o.y + o.vy * dt, m = Math.exp(-4 * dt);
@@ -728,14 +761,14 @@ function uppdateraVagor(dt) {
 }
 // Ett bygge räknas som en eller flera cirklar. En mur är tre på höjden.
 const delar = (b, x, y) => b.typ === "mur" ? [-19, 0, 19].map(d => ({ x, y: y + d })) : [{ x, y }];
-const delR = b => b.typ === "mur" ? 13 : TR;
+const arPortal = b => portaler.includes(b), delR = b => arPortal(b) ? REGLER.portalStorlek : b.typ === "mur" ? 13 : TR;
 // Hur långt är det till allt som kan stoppa bygget om det står på x, y?
 function luft(b, x, y) {
   const r = delR(b), D = delar(b, x, y), minst = f => Math.min(...D.map(f)) - r, ruta = (p, v) => Math.hypot(p.x - klamp(p.x, v.x, v.x + v.b), p.y - klamp(p.y, v.y, v.y + v.h));
   return [minst(p => p.x - V), minst(p => HO - p.x), minst(p => p.y - T), minst(p => N - p.y), Math.hypot(x - MX, y - MY) - 85,
     ...[V, HO - 86].map(q => minst(p => ruta(p, { x: q, y: MY - MAL - 11, b: 86, h: MAL * 2 + 22 }))),
-    ...BANA.vaggar.map(v => minst(p => ruta(p, v)) - 3), ...BANA.lasrar.map(l => minst(p => tillLinje(p.x, p.y, l)) - 6), ...katapulter.map(k => minst(p => avst(p, k)) - 30),
-    ...byggen.filter(o => o !== b).map(o => Math.min(...delar(o, o.x, o.y).map(q => minst(p => avst(p, q)))) - delR(o) - 3), ...alla.filter(a => !a.flyg).map(a => minst(p => avst(p, a)) - SR)];
+    ...BANA.vaggar.map(v => minst(p => ruta(p, v)) - 3), ...BANA.lasrar.map(l => minst(p => tillLinje(p.x, p.y, l)) - 6), ...katapulter.map(k => minst(p => avst(p, k)) - 30), ...portaler.filter(k => k !== b).map(k => minst(p => avst(p, k)) - REGLER.portalStorlek), ...(arPortal(b) ? BANA.hal.map(h => minst(p => avst(p, h)) - h.r) : []),
+    ...byggen.filter(o => o !== b).map(o => Math.min(...delar(o, o.x, o.y).map(q => minst(p => avst(p, q)))) - delR(o) - 3), ...alla.filter(a => !a.flyg && !arPortal(b)).map(a => minst(p => avst(p, a)) - SR)];
 }
 // Vilka kan ta sig fram just nu? Först vägen mellan målen, sedan varje spelare.
 const oppnaVagar = () => [[{ x: V + 60, y: MY, lag: 0 }, HO - 60], ...alla.filter(a => !a.flyg).map(a => [a, a.lag ? V + 60 : HO - 60])].filter(([a, x]) => hittaVag(a, { x, y: MY }, false));
@@ -795,6 +828,7 @@ function hittaVag(s, mal, serBananer = true) {
       || BANA.lasrar.some(l => tillLinje(x, y, l) < SR + 8)
       || katapulter.some(k => avst(k, { x, y }) < 36)
       || byggen.some(b => b.typ !== "mur" && avst(b, { x, y }) < TR + SR + 2)
+      || serBananer && portaler.some(p => avst(p, { x, y }) < REGLER.portalStorlek + 8)
       || serBananer && bananer.some(b => b.lag !== s.lag && avst(b, { x, y }) < 28);
   };
   const fran = new Int32Array(KOL * RAD).fill(-1), ko = [slut]; fran[slut] = slut;
@@ -959,7 +993,7 @@ function uppdateraSpelare(s, dt) {
     if (tacklingTraff(s) || s.glid <= 0) stannaEfterTackling(s);
   }
   const iMal = s.x < V + SR - 1 || s.x > HO - SR + 1;
-  s.x += s.vx * dt; s.y += s.vy * dt; s.steg += Math.hypot(s.vx, s.vy) * dt * 0.06;
+  s.x += s.vx * dt; s.y += s.vy * dt; genomPortal(s, REGLER.portalStorlek - 8); s.steg += Math.hypot(s.vx, s.vy) * dt * 0.06;
 
   for (const v of vaggar()) utUrVagg(s, SR, v);
   for (const b of byggen) if (b.typ !== "mur") utUrRund(s, SR, b, TR);
@@ -994,6 +1028,16 @@ function uppdateraSpelare(s, dt) {
   coins = coins.filter(m => !m.bort);
 }
 
+// ---------- Portaler ----------
+// Det som åker in kommer ut mitt i den andra portalen, med farten kvar. Sedan måste det lämna portalen innan den fungerar igen.
+function genomPortal(o, nara) {
+  const p = portaler.find(p => avst(p, o) < nara);
+  if (!p) { if (o.iPortal && portaler.every(p => avst(p, o) > REGLER.portalStorlek + 10)) o.iPortal = false; return; }
+  const ut = portaler.find(q => q.lag === p.lag && q !== p); if (o.iPortal || !ut) return;
+  damm(p.x, p.y, 10, [p.orange ? "#ff9f1c" : "#4cc9f0", "#fff"]); damm(ut.x, ut.y, 10, [ut.orange ? "#ff9f1c" : "#4cc9f0", "#fff"]); ljud("portal");
+  o.x = ut.x; o.y = ut.y; o.iPortal = true;
+}
+
 // ---------- Bollen ----------
 // Eldbollen far igenom allt: murar, torn, spelare, hål och målvakter.
 function uppdateraEldboll(dt) {
@@ -1026,7 +1070,7 @@ function uppdateraBoll(dt) {
   }
   if (boll.orord > 15) { damm(boll.x, boll.y, 10, ["#fff"]); nyBoll(); return; }
   const broms = Math.exp(-0.9 * dt); boll.vx *= broms; boll.vy *= broms;
-  boll.x += boll.vx * dt; boll.y += boll.vy * dt;
+  boll.x += boll.vx * dt; boll.y += boll.vy * dt; genomPortal(boll, REGLER.portalStorlek);
   const fart = Math.hypot(boll.vx, boll.vy); boll.snurr += fart * dt * 0.05;
 
   if (boll.eld > 0) uppdateraEldboll(dt);
@@ -1276,6 +1320,7 @@ const LJUD = {
   laser: () => ton(1400, 300, 0.2, 0.15, "sawtooth"), blixt: () => { brus(0.25, 0.8, 2500); ton(1200, 90, 0.2, 0.2, "sawtooth"); }, small: () => { brus(0.6, 1, 220); ton(120, 30, 0.5, 0.6, "sawtooth"); }, dor: () => ton(500, 60, 0.7, 0.3, "sawtooth"),
   eld: () => brus(0.12, 0.25, 500), vatten: () => brus(0.1, 0.15, 1800), gift: () => ton(180, 420, 0.2, 0.15), pistol: () => brus(0.1, 0.6, 1400),
   boom: () => { brus(1, 1, 160); ton(420, 28, 0.9, 0.6, "sawtooth"); ton(90, 30, 0.7, 0.6); },
+  portal: () => { ton(300, 1300, 0.14, 0.2, "triangle"); ton(1300, 500, 0.18, 0.15, "sine", 0.1); },
   gong: () => { ton(880, 860, 0.9, 0.25, "triangle"); ton(1320, 1300, 0.6, 0.12); },
   vissla: () => ton(2100, 2200, 0.35, 0.08, "square"), mal: () => { brus(1.6, 0.8, 900); [523, 659, 784].forEach((f, i) => ton(f, f, 0.25, 0.15, "square", i * 0.12)); },
   seger: () => [523, 523, 659, 784, 659, 1047].forEach((f, i) => ton(f, f, 0.3, 0.15, "square", i * 0.15)),
@@ -1402,6 +1447,14 @@ function ritaLaser(l, i) {
   if (on === 2) { linje(l.x1, l.y1, l.x2, l.y2, 13 + Math.sin(tid * 30) * 2, l.svart ? "#ffffff90" : "#ff1f3d55"); linje(l.x1, l.y1, l.x2, l.y2, 6, f); if (!l.svart) linje(l.x1, l.y1, l.x2, l.y2, 2, "#ffd6dc"); }
   else if (on === 1 && Math.sin(tid * 35) > 0) linje(l.x1, l.y1, l.x2, l.y2, 2, f);
   for (const [x, y] of [[l.x1, l.y1], [l.x2, l.y2]]) { rund(x, y, 9, "#3d4657"); rund(x, y, 5, f); }
+}
+// Ringen ytterst och strecket mellan portalerna har lagets färg, så att man ser vilka som hör ihop
+function ritaPortal(p) {
+  const R = REGLER.portalStorlek, f = p.orange ? ["#ff7a00", "#ffb703", "#7a3200"] : ["#0096ff", "#4cc9f0", "#062a5c"], par = portaler.find(q => q.lag === p.lag && q !== p);
+  if (par && !p.orange) { c.globalAlpha = 0.35; c.setLineDash([4, 14]); linje(p.x, p.y, par.x, par.y, 4, LAG[p.lag].farg); c.setLineDash([]); c.globalAlpha = 1; }
+  rund(p.x, p.y, R + 6, LAG[p.lag].farg); rund(p.x, p.y, R + 2, "#fff"); rund(p.x, p.y, R, f[0]); rund(p.x, p.y, R - 6, f[2]);
+  if (par) for (let i = 0; i < 3; i++) { const v = tid * (p.orange ? -4 : 4) + i * 2.09; c.strokeStyle = f[1]; c.lineWidth = 3.5; c.beginPath(); c.arc(p.x, p.y, 6 + i * 5, v, v + 2.2); c.stroke(); }
+  for (let i = 0; par && i < p.kvar; i++) rund(p.x + (i - (p.kvar - 1) / 2) * 11, p.y + R + 13, 4, "#fff");
 }
 function ritaKatapult(k) {
   oval(k.x, k.y + 6, 27, 14, "#00000040"); ruta(k.x - 25, k.y - 6, 50, 15, 5, "#7a4a24"); rund(k.x - 17, k.y + 10, 7, "#3b2412"); rund(k.x + 17, k.y + 10, 7, "#3b2412");
@@ -1564,7 +1617,9 @@ function ritaPanel(l) {
     c.globalAlpha = !oppet ? 0.3 : rad ? 1 : 0.4; const cx = X + w / 2 - 0.5;
     if (a.sort === "spelare") ritaGubbe(SPELARE[a.id], l, cx, 679, 0.72);
     else if (a.sort === "torn") { ruta(cx - 13, 657, 26, 32, 4, TORN[a.id].farg); for (let k = 0; k < 3; k++) ruta(cx - 15 + k * 11, 651, 8, 9, 1, TORN[a.id].farg); emoji(TORN[a.id].tecken, cx, 675, 17); }
-    else if (a.sort === "mur") ritaVagg({ x: cx - 14, y: 664, b: 28, h: 24 }); else if (a.sort === "mana") ritaFlaska(cx, 671, 1); else if (a.sort === "mullvad") ritaHalIkon(cx, 674, 12); else emoji({ banan: "🍌", hjarta: "❤️", bygglov: "📜", box: "🥊" }[a.sort] || a.tecken, cx, 670, 25);
+    else if (a.sort === "mur") ritaVagg({ x: cx - 14, y: 664, b: 28, h: 24 }); else if (a.sort === "mana") ritaFlaska(cx, 671, 1); else if (a.sort === "mullvad") ritaHalIkon(cx, 674, 12);
+    else if (a.id === "portal") for (const [d, f, g] of [[-5, "#0096ff", "#062a5c"], [5, "#ff7a00", "#7a3200"]]) { oval(cx + d, 670 + d, 8, 11, f); oval(cx + d, 670 + d, 4.5, 7.5, g); }
+    else emoji({ banan: "🍌", hjarta: "❤️", bygglov: "📜", box: "🥊" }[a.sort] || a.tecken, cx, 670, 25);
     text(pris(a, l) === Infinity ? "klart" : pris(a, l), cx, 701, 15, rad ? "#ffe066" : "#fff", "center", false); c.globalAlpha = 1;
   });
   c.globalAlpha = 1;
@@ -1656,6 +1711,7 @@ function rita() {
   if (lage === "handel") for (const l of [0, 1]) { c.globalAlpha = 0.45 + 0.2 * Math.sin(tid * 5); ruta(l ? HO - 50 : 4, MY - MAL, 86, MAL * 2, 8, "#ffe066"); c.globalAlpha = 1; }
   if (lage === "handel") ritaZoner();
   ritaZonRand();
+  portaler.forEach(ritaPortal);
   BANA.lasrar.forEach(ritaLaser); katapulter.forEach(ritaKatapult);
   for (const b of bananer) { if (b.lag >= 0) { c.strokeStyle = LAG[b.lag].farg; c.lineWidth = 3; c.beginPath(); c.arc(b.x, b.y, 15, 0, 7); c.stroke(); } emoji("🍌", b.x, b.y, 24); }
   for (const f of flaskor) { oval(f.x, f.y + 15, 11, 4, "#00000040"); rund(f.x, f.y, 19 + Math.sin(tid * 5) * 2, "#c9a7ff55"); ritaFlaska(f.x, f.y + Math.sin(tid * 3 + f.x) * 2, 1.05); }

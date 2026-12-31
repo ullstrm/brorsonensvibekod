@@ -50,6 +50,14 @@ Trollformler köper du i affären. Tryck Q (röd) eller K (blå) under matchen f
 
 En tryckvåg går ut i en ring runt dig. Den puttar bort alla andra spelare, bollen, bomber, coins, flaskor och bananskal. Spelare tar ingen skada, men de kan puttas ner i hål eller in i lasrar. Motståndarens torn och murar tar 2 skada om de är nära och 1 om de är längre bort. De tål 3. De glider också iväg, tills något är i vägen. Hamnar de i ett hål är de borta. Vägen mellan målen blir aldrig stängd. Dina egna byggen och periodens slumpade murar står kvar.
 
+### Portaler, 10 coins
+
+Du köper ett par. Tryck en gång för att ställa ut den blå framför dig, och en gång till för den orangea. Först då är trollformeln förbrukad. Manan dras bara för den blå. Portalerna går att ställa ut i hela matchen och i pausen, nästan var som helst på planen, men inte framför målen.
+
+- Bollen, eldbollen, bomber och spelare åker in i den ena och kommer ut ur den andra, åt samma håll och med samma fart. Båda lagen kan använda dem.
+- Ringen runt om och strecket emellan har lagets färg. De vita prickarna visar hur många perioder paret är kvar. Det står i tre perioder.
+- Varje spelare kan ha ett par ute. Portaler går inte att ha sönder, men en Sonic Boom flyttar dem.
+
 ### Meteorregn, 6 coins
 
 Tio meteorer regnar ner över motståndarna.
